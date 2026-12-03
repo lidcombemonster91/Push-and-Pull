@@ -330,3 +330,21 @@ nav button { min-height: 48px; padding: 4px 0; }
 
 .row.vol input[type=range] { flex: 1; min-height: 0; padding: 0; border: 0; box-shadow: none; background: transparent; accent-color: var(--amber); height: 32px; }
 .row.vol .volv { font-family: var(--num); font-size: 20px; width: 22px; text-align: right; }
+
+/* ---- full-screen rest timer (pp-v15) ---- */
+.tt, .tring { text-align: left; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; }
+.tring { display: grid; place-items: center; }
+.sheetbox.full { top: 0; max-height: none; height: 100dvh; border-radius: 0; padding-top: calc(env(safe-area-inset-top, 0px) + 10px); }
+.sheetbox.full .grab { display: none; }
+.tfull { display: flex; flex-direction: column; align-items: stretch; gap: 12px; min-height: 100%; }
+.tfull h3 { text-align: center; padding: 0 44px; margin-top: 6px; }
+.tfull .tnext { text-align: center; margin-top: -6px; }
+.tbig { position: relative; width: min(60vw, 230px); aspect-ratio: 1; margin: 6px auto; }
+.tbig .ringsvg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.tbig .bg { fill: none; stroke: var(--s3); stroke-width: 3.5; } .tbig .fg { fill: none; stroke: var(--amber); stroke-width: 3.5; stroke-linecap: round; }
+.tbigtxt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tbigtxt b { font-family: var(--num); font-size: clamp(56px, 18vw, 76px); font-weight: 800; color: var(--amber); font-variant-numeric: tabular-nums; line-height: 1; }
+.tfull.end .fg { stroke: var(--ok); } .tfull.end .tbigtxt b { color: var(--ok); }
+.tnextset .val b { font-family: var(--num); font-size: 40px; font-weight: 800; line-height: 1.1; }
+.tnextset .stepper.small .val b { font-size: 30px; }
+.tfbtn { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; } .tfbtn .btn { height: 56px; font-size: 18px; }

@@ -9,7 +9,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v14'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v15'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,10 +45,12 @@ setErrorHandler(() => toast(tr('저장 실패: 저장 공간이 부족합니다.
 // ================= audio / vibration / wake lock =================
 let actx = null;
 function unlockAudio() {
+  // iOS 17+: a 'transient' audio session plays over (and briefly ducks) music from other apps / earphones.
+  try { if (!actx && navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (_) {}
   try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (_) {}
 }
 ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, unlockAudio, { passive: true }));
-// Rest-over alarm: the original "띵 띵 띵—" (sine, rising last note). Volume 1–10 from Settings
+// Rest-over alarm: track-timer style "삑·삑·삑—" (square wave, two short beeps + one long). Volume 1–10 from Settings
 // (default 6, chosen on the device test); 4 = the original loudness, higher levels go through a compressor so they get louder without clipping.
 const alarmGain = () => (clamp(Math.round(S.settings.alarmVol ?? 6), 1, 10) / 10) * 0.9;
 function beep() {
@@ -58,13 +60,14 @@ function beep() {
     const comp = actx.createDynamicsCompressor();
     comp.threshold.value = -10; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.1;
     comp.connect(actx.destination);
-    [0, 0.22, 0.44].forEach((d, i) => {
-      const o = actx.createOscillator(), g = actx.createGain();
-      o.type = 'sine'; o.frequency.value = i === 2 ? 1175 : 880;
-      g.gain.setValueAtTime(0.0001, actx.currentTime + d);
-      g.gain.exponentialRampToValueAtTime(peak, actx.currentTime + d + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d + 0.18);
-      o.connect(g).connect(comp); o.start(actx.currentTime + d); o.stop(actx.currentTime + d + 0.2);
+    [[0, 0.12], [0.3, 0.12], [0.6, 0.6]].forEach(([d, len]) => {
+      const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime + d;
+      o.type = 'square'; o.frequency.value = 1568;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + 0.008);
+      g.gain.setValueAtTime(peak, t0 + len - 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+      o.connect(g).connect(comp); o.start(t0); o.stop(t0 + len + 0.02);
     });
   } catch (_) {}
 }
@@ -194,7 +197,16 @@ function completeSet(ex, idx) {
   const partner = sess2.exercises[pIdx];
   const pending = partner && !partner.skipped && partner.sets.some((x) => x.done === false);
   if (first && pending) { sess2.curEx = pIdx; toast(tr('슈퍼세트 · 바로 다음 운동으로')); }
-  else { timer.start(rest, nm(ex.snap), false); if (pending) sess2.curEx = pIdx; }
+  else {
+    timer.start(rest, nm(ex.snap), false);
+    if (pending) sess2.curEx = pIdx;
+    else if (!ex.sets.some((x) => !x.done)) { // last set of this exercise: go to the first exercise that still has sets left
+      const n = sess2.exercises.findIndex((e) => e !== ex && !e.skipped && e.sets.some((x) => !x.done));
+      if (n >= 0) sess2.curEx = n;
+    }
+  }
+  // full-screen timer: close it when the workout moves to another exercise (or this one is finished)
+  if (ui.sheet?.type === 'timer' && (sess2.curEx !== i || selectedSet(ex) < 0)) ui.sheet = null;
   ui.setIdx = null; ui.focusPanel = true;
   save(); render();
 }
@@ -222,6 +234,7 @@ const NAV = [['today', 'Today', tr('오늘')], ['routines', 'Routines', tr('루�
 
 function render() {
   const sc = document.querySelector('main')?.scrollTop || 0;
+  if (ui.sheet?.type === 'timer' && !timerOpenable()) ui.sheet = null; // workout/timer gone (e.g. finished in another tab)
   let body;
   if (ui.inWorkout && active()) body = workoutView();
   else {
@@ -338,7 +351,7 @@ function workoutView() {
       ${ex.snap.mode === 'total' ? `<button class="btn" data-a="openPlate">${tr('플레이트 계산')}</button>` : ''}
       <button class="btn" data-a="nextEx" ${ci >= s.exercises.length - 1 ? 'disabled' : ''}>${tr('다음')} ${icon('chev')}</button></div>
   </section>
-  <div class="tbar" id="tbar">${timerBarHTML()}</div>`;
+  <div class="tbar" id="tbar">${ui.sheet?.type === 'timer' ? '' : timerBarHTML()}</div>`;
 }
 
 // add-on sessions not yet appended to this workout
@@ -395,10 +408,29 @@ function timerBarHTML() {
   const warn = `<button class="info" data-a="timerInfo" aria-label="${tr('타이머 알림 제한 안내')}">${icon('info')}</button>`;
   if (!t) return `<div class="tidle"><span class="mu">${tr('세트를 완료하면 휴식 타이머가 자동으로 시작됩니다')}</span>${warn}</div>`;
   const rem = timer.remaining();
-  return `<div class="tmr ${rem === 0 ? 'end' : ''}"><svg class="ringsvg" viewBox="0 0 52 52" width="46" height="46"><circle cx="26" cy="26" r="22" class="bg"/><circle cx="26" cy="26" r="22" class="fg" id="ring" stroke-dasharray="${RING}" stroke-dashoffset="${RING * (1 - rem / Math.max(1, t.duration))}"/></svg>
-    <div class="tt"><b id="tleft">${fmtTime(rem)}</b><span class="mu small" id="tlabel">${rem === 0 ? tr('휴식 끝 ') + (timer.overtime() ? '+' + fmtTime(timer.overtime()) : '') : esc(t.label || tr('휴식'))}${t.paused ? tr(' · 일시정지') : ''}</span></div>
+  return `<div class="tmr ${rem === 0 ? 'end' : ''}"><button class="tring" data-a="openTimer" tabindex="-1" aria-hidden="true">${ringSVG(rem, t, 46)}</button>
+    <button class="tt" data-a="openTimer" aria-label="${tr('전체 화면 타이머 열기')}"><b id="tleft">${fmtTime(rem)}</b><span class="mu small" id="tlabel">${esc(timerLabel(rem, t))}</span></button>
     <div class="tbtn"><button data-a="tAdj" data-id="-15" aria-label="${tr('15초 감소')}">−15</button><button data-a="${t.paused ? 'tResume' : 'tPause'}" aria-label="${t.paused ? tr('재개') : tr('일시정지')}">${icon(t.paused ? 'play' : 'pause')}</button><button data-a="tReset" aria-label="${tr('초기화')}">${icon('reset')}</button><button data-a="tAdj" data-id="15" aria-label="${tr('15초 추가')}">+15</button><button data-a="tStop" aria-label="${tr('건너뛰기')}">${icon('skip')}</button></div></div>
   <button class="tinfo" data-a="timerInfo">${tr('잠금 중에는 알림이 울리지 않아요 · 자세히')}</button>`;
+}
+const ringSVG = (rem, t, size) => `<svg class="ringsvg" viewBox="0 0 52 52" width="${size}" height="${size}"><circle cx="26" cy="26" r="22" class="bg"/><circle cx="26" cy="26" r="22" class="fg" id="ring" stroke-dasharray="${RING}" stroke-dashoffset="${RING * (1 - rem / Math.max(1, t.duration))}"/></svg>`;
+const timerLabel = (rem, t) => (rem === 0 ? tr('휴식 끝 ') + (timer.overtime() ? '+' + fmtTime(timer.overtime()) : '') : t.label || tr('휴식')) + (t.paused ? tr(' · 일시정지') : '');
+const timerOpenable = () => !!(ui.inWorkout && active() && S.timer);
+// Full-screen rest timer (a sheet of type 'timer'): big countdown, next-set weight/reps, pause, ±15s,
+// and once the rest is over a "세트 완료" button so the workout can go on from here.
+function timerFullHTML() {
+  const t = S.timer, rem = timer.remaining(), ex = cur(), sel = selectedSet(ex), st = sel >= 0 && !ex.skipped ? ex.sets[sel] : null;
+  const setNo = st ? (st.type === 'warmup' ? tr('워밍업 세트') : `${tr('세트')} ${ex.sets.slice(0, sel + 1).filter((s) => s.type === 'work').length}`) : tr('모든 세트 완료');
+  const w = st ? (st.weight != null ? fmtNum(st.weight) : '–') : '';
+  return `<div class="tfull ${rem === 0 ? 'end' : ''}">
+    <h3>${snapName(ex.snap)}</h3><p class="mu tnext">${tr('다음')} · ${setNo}</p>
+    <div class="tbig">${ringSVG(rem, t, 240)}<div class="tbigtxt"><b id="tleft">${fmtTime(rem)}</b><span class="mu" id="tlabel">${esc(timerLabel(rem, t))}</span></div></div>
+    ${st ? `<div class="tnextset">
+      <div class="stepper"><button class="step" data-a="wStep" data-id="-1" aria-label="${tr('중량 감소')}">${icon('minus')}</button><span class="val"><b>${w}</b><span>kg</span></span><button class="step" data-a="wStep" data-id="1" aria-label="${tr('중량 증가')}">${icon('plus')}</button></div>
+      <div class="stepper small"><button class="step" data-a="rStep" data-id="-1" aria-label="${tr('반복 감소')}">${icon('minus')}</button><span class="val"><b>${st.reps || '–'}</b><span>${tr('회')}</span></span><button class="step" data-a="rStep" data-id="1" aria-label="${tr('반복 증가')}">${icon('plus')}</button></div></div>` : ''}
+    <div class="tfbtn"><button class="btn" data-a="tAdj" data-id="-15" aria-label="${tr('15초 감소')}">−15</button><button class="btn" data-a="${t.paused ? 'tResume' : 'tPause'}" aria-label="${t.paused ? tr('재개') : tr('일시정지')}">${icon(t.paused ? 'play' : 'pause')}</button><button class="btn" data-a="tAdj" data-id="15" aria-label="${tr('15초 추가')}">+15</button></div>
+    ${rem === 0 && st ? `<button class="btn primary big" data-a="complete">${tr('세트 완료')}</button>` : ''}
+  </div>`;
 }
 let lastShown = null;
 function tick(force) {
@@ -412,7 +444,8 @@ function tick(force) {
   if (rem === 0 && !t.paused && !t.fired) {
     t.fired = true; save();
     if (timer.overtime() <= 5 && !document.hidden) { beep(); buzz([200, 100, 200]); toast(tr('휴식 끝! 다음 세트를 시작하세요'), 'pr'); }
-    if (document.getElementById('tbar')) document.getElementById('tbar').innerHTML = timerBarHTML();
+    if (ui.sheet?.type === 'timer') renderSheet(); // shows the "세트 완료" button right away
+    else if (document.getElementById('tbar')) document.getElementById('tbar').innerHTML = timerBarHTML();
     return;
   }
   if (!el) return;
@@ -422,8 +455,8 @@ function tick(force) {
   const ring = document.getElementById('ring');
   if (ring) ring.setAttribute('stroke-dashoffset', RING * (1 - rem / Math.max(1, t.duration)));
   const lab = document.getElementById('tlabel');
-  if (lab) lab.textContent = (rem === 0 ? tr('휴식 끝 ') + (timer.overtime() ? '+' + fmtTime(timer.overtime()) : '') : t.label || tr('휴식')) + (t.paused ? tr(' · 일시정지') : '');
-  document.querySelector('.tmr')?.classList.toggle('end', rem === 0);
+  if (lab) lab.textContent = timerLabel(rem, t);
+  document.querySelector('.tmr, .tfull')?.classList.toggle('end', rem === 0);
 }
 setInterval(() => tick(false), 250);
 document.addEventListener('visibilitychange', () => {
@@ -569,17 +602,19 @@ function toggle(k, label, note) {
 }
 
 // ================= Sheets =================
-function closeSheet() { ui.sheet = null; renderSheet(); }
+function closeSheet() { const wasTimer = ui.sheet?.type === 'timer'; ui.sheet = null; if (wasTimer) render(); else renderSheet(); }
 function renderSheet() {
   const sh = ui.sheet;
   if (!sh) {
     const wasOpen = $sheet.className === 'open';
     $sheet.className = ''; $sheet.innerHTML = ''; document.body.classList.remove('locked'); $app.inert = false;
-    if (wasOpen && opener?.isConnected) opener.focus({ preventScroll: true });
-    opener = null; return;
+    // the opener may have been re-rendered (e.g. the timer bar): find its replacement by the same selector
+    const back = opener?.isConnected ? opener : openerKey && document.querySelector(openerKey);
+    if (wasOpen && back) back.focus({ preventScroll: true });
+    opener = null; openerKey = null; return;
   }
   const opening = $sheet.className !== 'open';
-  if (opening) opener = document.activeElement !== document.body ? document.activeElement : null;
+  if (opening) { opener = document.activeElement !== document.body ? document.activeElement : null; openerKey = sh.type === 'timer' ? '#tbar .tt' : opener?.dataset?.a ? `[data-a="${opener.dataset.a}"]` : null; }
   // remember what had focus inside the sheet so a re-render doesn't throw keyboard users out
   const fa = $sheet.contains(document.activeElement) ? document.activeElement : null;
   const key = fa ? (fa.id ? '#' + fa.id : fa.dataset?.a ? `[data-a="${fa.dataset.a}"]${fa.dataset.id != null ? `[data-id="${CSS.escape(fa.dataset.id)}"]` : ''}` : null) : null;
@@ -587,16 +622,17 @@ function renderSheet() {
   $sheet.className = 'open';
   document.body.classList.add('locked');
   $app.inert = true; // background can't be tabbed to or read while the sheet is open
-  $sheet.innerHTML = `<div class="scrim" data-a="closeSheet"></div><div class="sheetbox" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"><div class="grab"></div><button class="xbtn" data-a="closeSheet" aria-label="${tr('닫기')}">${icon('x')}</button>${f(sh)}</div>`;
+  $sheet.innerHTML = `<div class="scrim" data-a="closeSheet"></div><div class="sheetbox${sh.type === 'timer' ? ' full' : ''}" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"><div class="grab"></div><button class="xbtn" data-a="closeSheet" aria-label="${tr('닫기')}">${icon('x')}</button>${f(sh)}</div>`;
   const h = $sheet.querySelector('h3'); if (h) h.id = 'sheetTitle';
   const back = key && $sheet.querySelector(key);
   if (back) back.focus({ preventScroll: true });
   else if (opening || !$sheet.contains(document.activeElement)) $sheet.querySelector('.sheetbox').focus({ preventScroll: true });
 }
-let opener = null;
+let opener = null, openerKey = null;
 const chips = (name, n, cur, labels) => `<div class="chips">${Array.from({ length: n }, (_, i) => i + 1).map((v) => `<button class="chip ${cur === v ? 'on' : ''}" data-a="${name}" data-id="${v}">${labels ? labels[v - 1] : v}</button>`).join('')}</div>`;
 
 const SHEETS = {
+  timer: () => timerFullHTML(),
   start(sh) {
     const r = S.routines[sh.rid];
     return `<h3>${tr('{r} 시작', { r: esc(r.name) })}</h3>
@@ -830,6 +866,7 @@ const A = {
   replaceWith: (id) => { const ex = cur(); if (ex.sets.some((s) => s.done)) confirmSheet(tr('대체 운동으로 바꿀까요?'), tr('이미 완료한 세트가 있어 기존 운동은 유지하고, 선택한 운동을 바로 다음에 추가합니다.'), tr('추가'), () => replaceCurrent(id), false); else replaceCurrent(id); },
   pickReplace: () => { ui.pickCtx = 'session-replace'; ui.sheet = { type: 'picker', q: '' }; renderSheet(); },
   openPlate: () => { ui.sheet = { type: 'plate' }; renderSheet(); },
+  openTimer: () => { if (!timerOpenable()) return; ui.sheet = { type: 'timer' }; render(); },
   timerInfo: () => { ui.sheet = { type: 'info' }; renderSheet(); },
   openPain: () => { sheetState.pp = null; sheetState.pl = 2; sheetState.note = ''; ui.sheet = { type: 'pain' }; renderSheet(); },
   pickPart: (id) => { keepPainNote(); sheetState.pp = id; renderSheet(); }, pickLvl: (id) => { keepPainNote(); sheetState.pl = +id; renderSheet(); },

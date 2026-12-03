@@ -198,11 +198,11 @@ for (const [w, h] of [[390, 664], [375, 553], [320, 480]]) {
   await p.click('[data-a=openStart][data-id="r-abs"]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel'); ok('ABS: can also be done on its own');
   await ctx.close();
 }
-// ---- 12. alarm: original "띵띵띵" sine style, volume 1–10 (4 = original loudness)
+// ---- 12. alarm: track-timer "삑·삑·삑—" square beeps, volume 1–10 (4 = original loudness), plays over music
 {
   const ctx = await b.newContext(devices['iPhone 14']); const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message));
   await p.addInitScript(() => {
-    window.__osc = []; window.__peaks = [];
+    window.__osc = []; window.__peaks = []; Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });
     const AC = window.AudioContext || window.webkitAudioContext;
     const co = AC.prototype.createOscillator; AC.prototype.createOscillator = function () { const o = co.call(this); window.__osc.push(o); return o; };
     const er = AudioParam.prototype.exponentialRampToValueAtTime; AudioParam.prototype.exponentialRampToValueAtTime = function (v, t) { if (v > 0.01) window.__peaks.push(v); return er.call(this, v, t); };
@@ -212,13 +212,74 @@ for (const [w, h] of [[390, 664], [375, 553], [320, 480]]) {
   await p.fill('[data-c=sVol]', '4'); await p.waitForTimeout(500); await p.evaluate(() => { window.__osc.length = 0; window.__peaks.length = 0; });
   await p.click('[data-a=testAlarm]'); await p.waitForTimeout(100);
   let r = await p.evaluate(() => ({ types: window.__osc.map((o) => o.type), freqs: window.__osc.map((o) => o.frequency.value), peak: Math.max(...window.__peaks) }));
-  assert.deepEqual(r.types, ['sine', 'sine', 'sine']); assert.deepEqual(r.freqs, [880, 880, 1175]); ok('ALARM: original style restored (3 sine tones 880/880/1175 Hz)');
+  assert.deepEqual(r.types, ['square', 'square', 'square']); assert.deepEqual(r.freqs, [1568, 1568, 1568]); ok('ALARM: track-timer beeps (3 square tones, high pitch)');
+  assert.equal(await p.evaluate(() => navigator.audioSession.type), 'transient'); ok('ALARM: audio session set to transient (plays over music, iOS 17+)');
   assert.ok(Math.abs(r.peak - 0.36) < 0.001, String(r.peak)); ok('ALARM: level 4 peak ≈ 0.36 (same as the original)');
   await p.evaluate(() => { window.__osc.length = 0; window.__peaks.length = 0; });
   await p.fill('[data-c=sVol]', '10'); await p.dispatchEvent('[data-c=sVol]', 'change'); await p.waitForTimeout(100); // two change events on purpose: preview must play once
   r = await p.evaluate(() => ({ n: window.__osc.length, peak: Math.max(...window.__peaks), saved: JSON.parse(localStorage.getItem('pp:v1')).settings.alarmVol }));
   assert.equal(r.saved, 10); assert.equal(r.n, 3); assert.ok(Math.abs(r.peak - 0.9) < 0.001); ok('ALARM: moving the slider to 10 saves it and plays a 2.5× louder preview');
   await p.reload(); await p.waitForSelector('nav'); await p.click('[data-a=tab][data-id=settings]'); assert.equal(await p.inputValue('[data-c=sVol]'), '10'); ok('ALARM: volume kept after reopening');
+  await ctx.close();
+}
+// ---- 13. full-screen rest timer (pp-v15)
+{
+  const ctx = await b.newContext(devices['iPhone 14']); const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message));
+  const st = () => p.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')));
+  const endRest = async () => { await p.evaluate(() => { window.__pp.S.timer.endAt = Date.now() + 300; }); await p.waitForSelector('#sheet .tfull.end [data-a=complete]'); };
+  await p.goto(U); await p.waitForSelector('nav');
+  await p.click('[data-a=openStart][data-id="r-push"]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel');
+  await p.click('[data-a=pickW][data-id="20"]'); await p.click('[data-a=complete]');
+  await p.click('#tbar .tt[data-a=openTimer]'); await p.waitForSelector('.sheetbox.full .tfull');
+  assert.equal(await p.locator('#tleft').count(), 1); assert.equal(await p.locator('#ring').count(), 1); assert.equal(await p.innerHTML('#tbar'), ''); ok('FULL: tapping the timer bar opens the full-screen timer; bar removed (one #tleft/#ring)');
+  assert.match(await p.textContent('.tfull'), /세트 2/); ok('FULL: shows exercise and next set number');
+  await p.keyboard.press('Escape'); assert.equal(await p.locator('.sheetbox').count(), 0);
+  assert.equal(await p.evaluate(() => document.activeElement?.dataset?.a), 'openTimer'); ok('FULL: Esc closes and focus returns to the timer bar');
+  await p.click('#tbar .tt'); await p.click('.sheetbox .xbtn'); assert.equal(await p.locator('.sheetbox').count(), 0); ok('FULL: close button closes it');
+  await p.click('#tbar .tt'); await p.waitForSelector('.tfull');
+  await p.click('#sheet [data-a=wStep][data-id="1"]'); await p.click('#sheet [data-a=rStep][data-id="1"]');
+  let s = (await st()).sessions.at(-1).exercises[0].sets[1]; assert.deepEqual([s.weight, s.reps], [22, 9]); assert.match(await p.textContent('.tnextset'), /22/); ok('FULL: next-set weight/reps ± from the full screen');
+  await p.click('#sheet [data-a=tPause]'); const a1 = await p.textContent('#tleft'); await p.waitForTimeout(1300); assert.equal(await p.textContent('#tleft'), a1); assert.match(await p.textContent('#tlabel'), /일시정지/);
+  await p.click('#sheet [data-a=tResume]'); await p.waitForTimeout(1300); assert.notEqual(await p.textContent('#tleft'), a1); ok('FULL: pause / resume');
+  const d0 = (await st()).timer.duration; await p.click('#sheet [data-a=tAdj][data-id="15"]'); assert.equal((await st()).timer.duration, d0 + 15); ok('FULL: +15s');
+  const off1 = +(await p.getAttribute('#ring', 'stroke-dashoffset')); await p.waitForTimeout(1300); assert.ok(+(await p.getAttribute('#ring', 'stroke-dashoffset')) > off1); ok('FULL: ring updates while counting down');
+  assert.equal(await p.locator('#sheet [data-a=complete]').count(), 0); await endRest();
+  assert.match(await p.textContent('#tlabel'), /휴식 끝/); ok('FULL: at 0 the screen re-renders with "휴식 끝" and a [세트 완료] button');
+  await p.waitForTimeout(1200); assert.match(await p.textContent('#tlabel'), /휴식 끝 \+00:0[1-9]/); ok('FULL: overtime shown');
+  await p.click('#sheet [data-a=complete]'); s = await st();
+  assert.equal(s.sessions.at(-1).exercises[0].sets[1].done, true); assert.equal(await p.locator('.sheetbox.full').count(), 1); assert.ok(s.timer && !s.timer.fired); ok('FULL: [세트 완료] completes the set, stays open, next rest starts');
+  await endRest(); await p.click('#sheet [data-a=complete]'); await endRest(); await p.click('#sheet [data-a=complete]');
+  s = await st(); assert.equal(await p.locator('.sheetbox').count(), 0); assert.equal(s.sessions.at(-1).curEx, 1); assert.ok(await p.isVisible('#tbar .tt')); ok('FULL: after the exercise\'s last set it closes and moves to the next unfinished exercise');
+  await ctx.close();
+}
+// ---- 14. auto-move after the last set (normal screen): plain, superset both sides, very last set
+{
+  const ctx = await b.newContext(devices['iPhone 14']); const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message));
+  const cur = () => p.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')).sessions.at(-1).curEx);
+  const w = async (v) => { await p.fill('[data-c=wInput]', String(v)); await p.dispatchEvent('[data-c=wInput]', 'change'); };
+  await p.goto(U); await p.waitForSelector('nav');
+  await p.click('[data-a=openStart][data-id="r-pull"]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel');
+  await p.evaluate(() => { const s = window.__pp.S.sessions.at(-1); s.exercises.forEach((e) => e.sets.splice(1)); window.__pp.render(); });
+  await p.click('[data-a=openExList]'); await p.click('[data-a=linkEx][data-id="0"]'); await p.click('.sheetbox .xbtn');
+  await w(40); await p.click('[data-a=complete]'); assert.equal(await cur(), 1); assert.equal(await p.evaluate(() => window.__pp.S.timer), null); ok('AUTO: superset first side → partner, no rest');
+  await w(30); await p.click('[data-a=complete]'); assert.equal(await cur(), 2); assert.ok(await p.evaluate(() => !!window.__pp.S.timer)); ok('AUTO: superset second side (pair done) → next unfinished exercise, rest starts');
+  await p.click('[data-a=selEx][data-id="4"]'); await w(20); await p.click('[data-a=complete]'); assert.equal(await cur(), 2); ok('AUTO: plain exercise done → FIRST unfinished exercise (goes back to 3)');
+  await p.evaluate(() => { const s = window.__pp.S.sessions.at(-1); s.exercises.forEach((e, i) => { if (i < s.exercises.length - 1) e.sets.forEach((x) => { x.done = true; x.weight = 10; }); }); s.curEx = s.exercises.length - 1; window.__pp.S.timer = null; window.__pp.render(); });
+  await w(20); await p.click('[data-a=complete]'); const last = await p.evaluate(() => window.__pp.S.sessions.at(-1).exercises.length - 1);
+  assert.equal(await cur(), last); assert.ok(await p.evaluate(() => !!window.__pp.S.timer)); assert.match(await p.textContent('main'), /운동 마무리/); ok('AUTO: very last set → stays, rest timer still starts, "운동 마무리" shown');
+  await ctx.close();
+}
+// ---- 15. full-screen timer closes quietly when another tab clears the timer / finishes the workout
+{
+  const ctx = await b.newContext(devices['iPhone 14']); const p = await ctx.newPage(), q = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto(U); await p.waitForSelector('nav');
+  await p.click('[data-a=openStart][data-id="r-push"]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel');
+  await p.click('[data-a=pickW][data-id="20"]'); await p.click('[data-a=complete]'); await p.click('#tbar .tt'); await p.waitForSelector('.tfull');
+  await q.goto(U); await q.waitForSelector('.panel'); await q.evaluate(() => { const s = JSON.parse(localStorage.getItem('pp:v1')); s.timer = null; localStorage.setItem('pp:v1', JSON.stringify(s)); });
+  await p.waitForFunction(() => !document.querySelector('.sheetbox')); assert.ok(await p.isVisible('.panel')); ok('TWO-TAB: timer cleared elsewhere → full screen closes, workout stays');
+  await p.click('[data-a=complete]'); await p.click('#tbar .tt'); await p.waitForSelector('.tfull');
+  await q.evaluate(() => { const s = JSON.parse(localStorage.getItem('pp:v1')); s.sessions.at(-1).status = 'done'; s.activeId = null; s.timer = null; localStorage.setItem('pp:v1', JSON.stringify(s)); });
+  await p.waitForFunction(() => !document.querySelector('.sheetbox')); await p.waitForSelector('nav'); ok('TWO-TAB: workout finished elsewhere → full screen closes, back to Today');
   await ctx.close();
 }
 await b.close(); srv.close();

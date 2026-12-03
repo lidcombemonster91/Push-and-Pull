@@ -1,6 +1,7 @@
 // English UI dictionary. Keys are the Korean source strings used in the app (see tr() in i18n.js).
 // Placeholders like {n} are filled by tr(key, params). Missing keys fall back to Korean.
 export const EN_DICT = {
+ "전체 화면 타이머 열기": "Open full-screen timer",
  "알람 크기": "Alarm volume",
  "바꾸면 바로 들려줘요 · 6 = 기본": "Plays a preview when you change it · 6 = default",
 
