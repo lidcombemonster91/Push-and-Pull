@@ -9,7 +9,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v15'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v16'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -622,7 +622,12 @@ function renderSheet() {
   $sheet.className = 'open';
   document.body.classList.add('locked');
   $app.inert = true; // background can't be tabbed to or read while the sheet is open
-  $sheet.innerHTML = `<div class="scrim" data-a="closeSheet"></div><div class="sheetbox${sh.type === 'timer' ? ' full' : ''}" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"><div class="grab"></div><button class="xbtn" data-a="closeSheet" aria-label="${tr('닫기')}">${icon('x')}</button>${f(sh)}</div>`;
+  // animate only when a sheet appears; replaying it on every re-render flashes the screen behind
+  const fresh = opening || $sheet.dataset.type !== sh.type, anim = fresh ? ' anim' : '';
+  const scrolled = fresh ? 0 : $sheet.querySelector('.sheetbox')?.scrollTop || 0;
+  $sheet.dataset.type = sh.type;
+  $sheet.innerHTML = `<div class="scrim${anim}" data-a="closeSheet"></div><div class="sheetbox${sh.type === 'timer' ? ' full' : ''}${anim}" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"><div class="grab"></div><button class="xbtn" data-a="closeSheet" aria-label="${tr('닫기')}">${icon('x')}</button>${f(sh)}</div>`;
+  $sheet.querySelector('.sheetbox').scrollTop = scrolled;
   const h = $sheet.querySelector('h3'); if (h) h.id = 'sheetTitle';
   const back = key && $sheet.querySelector(key);
   if (back) back.focus({ preventScroll: true });
@@ -1046,6 +1051,27 @@ document.addEventListener('keydown', (ev) => {
     if (f.length) { const first = f[0], last = f[f.length - 1]; if (ev.shiftKey && (document.activeElement === first || !$sheet.contains(document.activeElement))) { ev.preventDefault(); last.focus(); } else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); } }
   }
   if (ev.key === 'Escape' && ui.sheet) closeSheet(); if (ev.key === 'Enter' && ev.target.matches('input[data-c]')) ev.target.blur(); });
+
+// Full-screen timer: drag down to close (besides the X button).
+let drag = null;
+const dragCancel = () => { if (drag?.on) { drag.box.style.transition = 'transform .18s ease-out'; drag.box.style.transform = ''; } drag = null; };
+$sheet.addEventListener('touchstart', (ev) => {
+  const box = $sheet.querySelector('.sheetbox.full'), p = ev.touches[0];
+  drag = box && ev.touches.length === 1 && box.scrollTop <= 0 ? { box, x: p.clientX, y: p.clientY, dy: 0, on: false } : null;
+}, { passive: true });
+$sheet.addEventListener('touchmove', (ev) => {
+  if (!drag) return;
+  const dx = ev.touches[0].clientX - drag.x, dy = ev.touches[0].clientY - drag.y;
+  if (!drag.on && (dy < 0 || Math.abs(dx) > Math.abs(dy))) { drag = null; return; } // not a downward drag
+  if (ev.cancelable) ev.preventDefault(); // from the first move, or iOS starts rubber-band scrolling
+  if (!drag.on && dy < 8) return; // still a tap
+  drag.on = true; drag.dy = Math.max(0, dy);
+  drag.box.style.transition = 'none'; drag.box.style.transform = `translateY(${drag.dy}px)`;
+}, { passive: false });
+$sheet.addEventListener('touchend', () => {
+  if (drag?.on && drag.dy > 100 && drag.box.isConnected) { drag = null; closeSheet(); } else dragCancel();
+});
+$sheet.addEventListener('touchcancel', dragCancel);
 
 // Another tab / the installed app changed the data: adopt it instead of overwriting it with our stale copy.
 window.addEventListener('storage', (ev) => {

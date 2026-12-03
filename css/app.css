@@ -153,8 +153,10 @@ ul.info { padding-left: 18px; line-height: 1.6; width: auto; height: auto; displ
 /* sheet + toast */
 #sheet { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 #sheet.open { pointer-events: auto; }
-.scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .6); animation: fade .18s ease-out; }
-.sheetbox { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; max-height: 88dvh; overflow-y: auto; background: #181a1e; border-radius: 28px 28px 0 0; padding: 10px 18px calc(var(--safe-b) + 22px); animation: up .22s cubic-bezier(.2, .8, .2, 1); overscroll-behavior: contain; }
+.scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .6); }
+/* entrance animation: only on .anim (set when a sheet first appears), so re-renders don't flash */
+.scrim.anim { animation: fade .18s ease-out; } .sheetbox.anim { animation: up .22s cubic-bezier(.2, .8, .2, 1); }
+.sheetbox { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; max-height: 88dvh; overflow-y: auto; background: #181a1e; border-radius: 28px 28px 0 0; padding: 10px 18px calc(var(--safe-b) + 22px); overscroll-behavior: contain; }
 .grab { width: 40px; height: 5px; background: var(--s3); border-radius: 4px; margin: 0 auto 14px; }
 @keyframes up { from { transform: translateY(40px); opacity: .4; } } @keyframes fade { from { opacity: 0; } }
 #toast { position: fixed; left: 50%; top: calc(var(--safe-t) + 14px); transform: translate(-50%, -80px); background: var(--tx); color: #111; padding: 12px 18px; border-radius: 14px; font-weight: 600; font-size: 14px; z-index: 50; max-width: 90vw; text-align: center; transition: transform .25s; pointer-events: none; }
@@ -334,8 +336,10 @@ nav button { min-height: 48px; padding: 4px 0; }
 /* ---- full-screen rest timer (pp-v15) ---- */
 .tt, .tring { text-align: left; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; }
 .tring { display: grid; place-items: center; }
-.sheetbox.full { top: 0; max-height: none; height: 100dvh; border-radius: 0; padding-top: calc(env(safe-area-inset-top, 0px) + 10px); }
-.sheetbox.full .grab { display: none; }
+.sheetbox.full { top: 0; max-height: none; height: 100dvh; border-radius: 0; padding-top: calc(var(--safe-t) + 10px); }
+/* absolute children ignore the padding above, so they need the safe area themselves (status bar / notch) */
+.sheetbox.full .grab { position: absolute; top: calc(var(--safe-t) + 4px); left: calc(50% - 20px); margin: 0; }
+.sheetbox.full .xbtn { top: calc(var(--safe-t) + 10px); width: 44px; height: 44px; }
 .tfull { display: flex; flex-direction: column; align-items: stretch; gap: 12px; min-height: 100%; }
 .tfull h3 { text-align: center; padding: 0 44px; margin-top: 6px; }
 .tfull .tnext { text-align: center; margin-top: -6px; }
