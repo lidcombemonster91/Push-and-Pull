@@ -52,6 +52,14 @@ test('history: only same exercise id AND same weight mode; never mixes exercises
   assert.equal(L.history(skipped, 'press', 'perHand').length, 0);
 });
 
+test('historyWithSession: newest first, each entry carries its own session', () => {
+  const ss = [mkSess('a', 1, 'press', [mkSet(20, 10)], {}, 'perHand'), mkSess('b', 2, 'press', [mkSet(22, 10)], {}, 'perHand')];
+  const h = L.historyWithSession(ss, 'press', 'perHand');
+  assert.deepEqual(h.map((x) => x.sess.id), ['b', 'a']);
+  assert.ok(h.every((x) => x.sess.exercises.includes(x.ex)));
+  assert.deepEqual(L.history(ss, 'press', 'perHand'), h.map((x) => x.ex));
+});
+
 test('fitToTime trims sets first, then drops trailing exercises, never mutates input', () => {
   const items = [{ sets: 4, rest: 120 }, { sets: 3, rest: 90 }, { sets: 3, rest: 60 }];
   const full = L.estimateSec(items);

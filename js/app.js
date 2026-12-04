@@ -163,6 +163,7 @@ function snapOf(ex, cfg) {
   return { name: ex.name, ko: ex.ko, mode: ex.mode, primary: [...ex.primary], secondary: [...(ex.secondary || [])], repMin: cfg.repMin, repMax: cfg.repMax, rir: cfg.rir, rest: cfg.rest, inc: ex.inc, rule: ex.rule || 'strict' };
 }
 const lastHist = (exerciseId, mode) => L.history(S.sessions, exerciseId, mode, S.activeId);
+const lastRec = (exerciseId, mode) => L.historyWithSession(S.sessions, exerciseId, mode, S.activeId)[0]; // { ex, sess } or undefined
 
 function newSet(type, weight, reps, rir) { return { id: uid(), type, weight, reps, rir, done: false, def: weight }; }
 function buildExercise(exerciseId, cfg) {
@@ -207,24 +208,24 @@ function selectedSet(ex) {
 }
 function prevFor(ex, idx) {
   const st = ex.sets[idx];
-  const h = lastHist(ex.exerciseId, ex.snap.mode)[0];
-  if (!h) return null;
+  const rec = lastRec(ex.exerciseId, ex.snap.mode);
+  if (!rec) return null;
+  const h = rec.ex, sess = rec.sess;
   const list = h.sets.filter((s) => s.done && s.type === st.type && s.reps > 0);
   const k = ex.sets.slice(0, idx).filter((s) => s.type === st.type).length;
   const hit = list[k] || (st.type === 'work' && list.length ? list[list.length - 1] : null); // more sets than last time: compare with last time's final set
   if (!hit) return null;
-  const sess = S.sessions.find((x) => x.exercises.includes(h));
-  return { ...hit, date: sess ? `${new Date(sess.startedAt).getMonth() + 1}/${new Date(sess.startedAt).getDate()}` : '' };
+  return { ...hit, date: `${new Date(sess.startedAt).getMonth() + 1}/${new Date(sess.startedAt).getDate()}` };
 }
 // "지난번 22.5kg × 10 · 12/1": the heaviest work set of the last finished session with this exercise
 // (every entry of it in that session: the same exercise can appear twice, REV-B-005)
 function lastLine(e) {
-  const h = lastHist(e.id, e.mode)[0];
-  if (!h) return tr('기록 없음');
-  const sess = S.sessions.find((x) => x.exercises.includes(h));
-  const sets = (sess ? sess.exercises.filter((x) => x.exerciseId === e.id && !x.skipped && x.snap.mode === e.mode) : [h]).flatMap(L.doneWork);
+  const rec = lastRec(e.id, e.mode);
+  if (!rec) return tr('기록 없음');
+  const sess = rec.sess;
+  const sets = sess.exercises.filter((x) => x.exerciseId === e.id && !x.skipped && x.snap.mode === e.mode).flatMap(L.doneWork);
   const top = sets.reduce((a, s) => ((s.weight ?? 0) > (a.weight ?? 0) ? s : a));
-  const d = new Date(sess?.startedAt || 0);
+  const d = new Date(sess.startedAt);
   const w = e.mode === 'bodyweight' ? (top.weight > 0 ? `${tr('맨몸')} + ${fmtNum(top.weight)}kg` : tr('맨몸')) : `${fmtNum(top.weight ?? 0)}kg`; // REV-B-006
   return `${tr('지난번')} ${w} × ${top.reps} · ${d.getMonth() + 1}/${d.getDate()}`;
 }

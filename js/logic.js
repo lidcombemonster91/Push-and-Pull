@@ -60,13 +60,15 @@ export function sessionStats(sess, bodyweight = 0) {
 }
 
 // Completed sessions that contain this exact exercise (same id AND same weight mode), newest first.
-export function history(sessions, exerciseId, mode, excludeId) {
+// Each entry: { ex: the session's first matching exercise entry, sess: that session }.
+export function historyWithSession(sessions, exerciseId, mode, excludeId) {
   return sessions
     .filter((s) => s.status === 'done' && s.id !== excludeId)
     .sort((a, b) => b.startedAt - a.startedAt)
-    .map((s) => s.exercises.find((e) => e.exerciseId === exerciseId && !e.skipped && e.snap.mode === mode && doneWork(e).length))
-    .filter(Boolean);
+    .map((s) => ({ ex: s.exercises.find((e) => e.exerciseId === exerciseId && !e.skipped && e.snap.mode === mode && doneWork(e).length), sess: s }))
+    .filter((x) => x.ex);
 }
+export const history = (sessions, exerciseId, mode, excludeId) => historyWithSession(sessions, exerciseId, mode, excludeId).map((x) => x.ex);
 
 /**
  * Rule-based progressive-overload suggestion. Never mutates anything.
