@@ -25,7 +25,7 @@ export const EN_DICT = {
  "시드니 오페라하우스": "Sydney Opera House",
  "엠파이어 스테이트 빌딩": "Empire State Building",
  "부르즈 할리파": "Burj Khalifa",
- "🏁 첫 등급에 도전 중": "🏁 Working toward your first rank",
+ "첫 등급에 도전 중": "Working toward your first rank",
  "🔥 {w}주 연속": "🔥 {w}-week streak",
  "🔥 Streak 시작 전": "🔥 No streak yet",
  "누적 {t} · 다음: {n} {k}": "Total {t} · Next: {n} {k}",

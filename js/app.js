@@ -9,7 +9,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v19'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v20'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,8 +45,11 @@ const weekGoal = () => L.normGoal(S.settings.weekGoal);
 function motivationCard() {
   const total = L.lifetimeVolume(S.sessions, S.settings.bodyweight);
   const r = L.rankFor(total), st = L.weekStreak(S.sessions, weekGoal());
+  // D (pp-v20): rank emoji in a round badge, rank name big, "theme Lv.n" small under it
   return `<section class="card rank">
-    <div class="rk-top"><b>${r.cur ? rankLabel(r.cur) : tr('🏁 첫 등급에 도전 중')}</b><span class="streak">${st.weeks ? tr('🔥 {w}주 연속', { w: st.weeks }) : tr('🔥 Streak 시작 전')}</span></div>
+    <div class="rk-top"><span class="rk-ic" aria-hidden="true">${r.cur ? r.cur.icon : '🏁'}</span>
+      <div class="rk-name"><b>${r.cur ? tr(r.cur.name) : tr('첫 등급에 도전 중')}</b>${r.cur ? `<span class="mu small">${tr(r.cur.theme)} Lv.${r.cur.level}</span>` : ''}</div>
+      <span class="streak">${st.weeks ? tr('🔥 {w}주 연속', { w: st.weeks }) : tr('🔥 Streak 시작 전')}</span></div>
     <div class="prog"><i style="width:${Math.floor(r.pct * 100)}%"></i></div>
     <div class="rk-sub mu small"><span>${r.next ? tr('누적 {t} · 다음: {n} {k}', { t: fmtTon(total), n: tr(r.next.name), k: fmtTon(r.next.kg) }) : tr('누적 {t} · 최고 등급 달성!', { t: fmtTon(total) })}</span><span>${tr('이번 주 {c}/{g}일', { c: st.thisWeek, g: st.goal })}</span></div>
   </section>`;
@@ -339,7 +342,9 @@ function todayView() {
   const next = nextRoutineId();
   const last = finished()[0];
   const d = new Date();
-  return `<header class="top"><div><h1>${fmtMD(d)}</h1><p class="mu">${EN ? DAYS_LONG_EN[(d.getDay() + 6) % 7] : DAYS[(d.getDay() + 6) % 7] + '요일'}</p></div></header>
+  const wd = (d.getDay() + 6) % 7;
+  // D (pp-v20): iOS-style large title "오늘" with the date as a small caption above it
+  return `<div class="home"><header class="top"><div><p class="cap">${EN ? `${DAYS_LONG_EN[wd]}, ${fmtMD(d)}` : `${fmtMD(d)} ${DAYS[wd]}요일`}</p><h1>${tr('오늘')}</h1></div></header>
   ${motivationCard()}
   ${a ?`<section class="card resume"><div><b>${tr('진행 중인 운동')}</b><p class="mu">${esc(a.routineName)} · ${tr('{d}/{n}세트 · {c} 시작', { d: doneSets(a), n: totalSets(a), c: fmtClock(a.startedAt) })}</p></div><button class="btn primary" data-a="resume">${tr('이어하기')}</button></section>` : ''}
   ${L.recoveryAdvice(S.sessions).map((r) => `<div class="advice ${r.level}"><b>${r.level === 'rest' ? tr('휴식 제안') : tr('디로드 제안')}</b><p>${esc(advMsg(r))}</p></div>`).join('')}
@@ -349,12 +354,12 @@ function todayView() {
     <div><span class="big">${fmtVol(wk.v)}</span><span class="mu">${tr('총 볼륨')}</span></div>
   </section>
   <h2>${tr('루틴 선택')}</h2>
-  <div class="list">${S.routineOrder.filter((id) => !S.routines[id].addon).map((id) => { const r = S.routines[id]; return `<button class="row routine ${id === next ? 'next' : ''}" data-a="openStart" data-id="${esc(id)}" ${a ? 'disabled' : ''}>
+  <div class="list grp">${S.routineOrder.filter((id) => !S.routines[id].addon).map((id) => { const r = S.routines[id]; return `<button class="row routine ${id === next ? 'next' : ''}" data-a="openStart" data-id="${esc(id)}" ${a ? 'disabled' : ''}>
       <div><b>${esc(r.name)}</b><p class="mu">${esc(tx(r.desc || ''))} · ${r.items.length}${tr('종목 · 약')} ${Math.round(L.estimateSec(r.items) / 60)}${tr('분')}</p></div>
       ${id === next ? tr('<span class="tag">다음 순서</span>') : icon('chev')}</button>`; }).join('') || tr('<p class="empty">루틴이 없습니다. Routines 탭에서 새 루틴을 만드세요.</p>')}</div>
-  ${addons().length ? `<h2>${tr('추가 세션')}</h2><div class="list">${addons().map((id) => { const r = S.routines[id]; return `<button class="row routine addon" data-a="${a ? 'addAddon' : 'openStart'}" data-id="${esc(id)}"><div><b>${esc(r.name)}</b><p class="mu">${esc(tx(r.desc || ''))} · ${r.items.length}${tr('종목 · 약')} ${Math.round(L.estimateSec(r.items) / 60)}${tr('분')}</p></div><span class="tag">${a ? tr('진행 중인 운동에 추가') : tr('따로 하기')}</span></button>`; }).join('')}</div>` : ''}
+  ${addons().length ? `<h2>${tr('추가 세션')}</h2><div class="list grp">${addons().map((id) => { const r = S.routines[id]; return `<button class="row routine addon" data-a="${a ? 'addAddon' : 'openStart'}" data-id="${esc(id)}"><div><b>${esc(r.name)}</b><p class="mu">${esc(tx(r.desc || ''))} · ${r.items.length}${tr('종목 · 약')} ${Math.round(L.estimateSec(r.items) / 60)}${tr('분')}</p></div><span class="tag">${a ? tr('진행 중인 운동에 추가') : tr('따로 하기')}</span></button>`; }).join('')}</div>` : ''}
   ${a ? tr('<p class="mu small">진행 중인 운동을 끝내면 새 운동을 시작할 수 있습니다.</p>') : ''}
-  ${last ? `<h2>${tr('최근 운동')}</h2><button class="row" data-a="openSession" data-id="${esc(last.id)}"><div><b>${esc(last.routineName)}</b><p class="mu">${fmtDate(last.startedAt)} · ${fmtVol(L.sessionStats(last, S.settings.bodyweight).volume)}</p></div>${icon('chev')}</button>` : tr('<p class="empty">아직 기록이 없습니다. 루틴을 선택해 첫 운동을 시작하세요.<br>첫 운동에서는 중량을 직접 입력하고, 다음부터 지난 기록이 자동으로 채워집니다.</p>')}`;
+  ${last ? `<h2>${tr('최근 운동')}</h2><div class="list grp"><button class="row" data-a="openSession" data-id="${esc(last.id)}"><div><b>${esc(last.routineName)}</b><p class="mu">${fmtDate(last.startedAt)} · ${fmtVol(L.sessionStats(last, S.settings.bodyweight).volume)}</p></div>${icon('chev')}</button></div>` : tr('<p class="empty">아직 기록이 없습니다. 루틴을 선택해 첫 운동을 시작하세요.<br>첫 운동에서는 중량을 직접 입력하고, 다음부터 지난 기록이 자동으로 채워집니다.</p>')}</div>`;
 }
 
 // ================= Workout =================

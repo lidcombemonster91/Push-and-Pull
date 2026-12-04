@@ -369,3 +369,131 @@ nav button { min-height: 48px; padding: 4px 0; }
 .cheer .big-line { font-size: 20px; }
 .row.goal { flex-direction: column; align-items: stretch; gap: 8px; }
 .row.goal .chips { margin: 0; }
+
+/* =====================================================================
+   D. APPLE POLISH (pp-v20) — keeps IRON's colours and stamped numerals,
+   drops the knurl / brushed-steel / bevel textures for flat, rounded,
+   iOS-style surfaces. Lists look like iOS Settings (grouped), the workout
+   looks like Apple Fitness (round controls, big numbers).
+   Everything above stays, so a future theme switch (D-4) can turn this
+   layer off to get the old IRON look back.
+   ===================================================================== */
+:root { --r-card: 16px; --r-ctl: 12px; --sep: rgba(255, 255, 255, .08); --press: transform .12s ease, background-color .12s ease, opacity .12s ease; }
+
+/* flat surfaces: no bevel, no hairline frame, softer radii */
+.row, .card, .week > div, .acc, .cal, .sug, .advice, .note, .panel, .srow { border: 0; box-shadow: none; }
+.card, .acc, .cal, .sug, .advice, .row { border-radius: var(--r-card); }
+.card { padding: 14px 16px; }
+
+/* press feedback: everything tappable shrinks slightly, like iOS */
+.btn, .row, .chip, .step, .icon-btn, .srow, .tbtn button, .xbtn, .last { transition: var(--press); }
+.btn:active, button.row:active, .chip:active, .step:active, .icon-btn:active, .srow:active, .tbtn button:active, .xbtn:active, button.last:active { transform: scale(.97); }
+
+/* solid controls instead of knurl + brushed steel */
+.step { background-image: none; background-color: var(--s2); border: 0; box-shadow: none; }
+.step:active { background-color: var(--s3); }
+.btn { border: 0; box-shadow: none; border-radius: var(--r-ctl); }
+.btn.big { border-radius: 14px; }
+.btn.primary { background: var(--tx); color: #101316; border: 0; box-shadow: none; text-shadow: none; font-weight: 700; }
+.btn.primary:active { background: #c3c9cf; box-shadow: none; }
+.chip { border: 0; box-shadow: none; border-radius: 10px; }
+.chip.on, .seg button.on, .day.sel { background: var(--tx); color: #101316; border: 0; box-shadow: none; }
+.strip .chip.lst { background-image: none; }
+.seg { border: 0; }
+.prog { box-shadow: none; background: var(--s2); border-radius: 99px; } .prog i { background: var(--tx); border-radius: 99px; }
+input, textarea, select { box-shadow: none; border-radius: var(--r-ctl); }
+.val input { text-shadow: none; }
+.tag { border-radius: 99px; padding: 2px 9px; }
+.xbtn, .icon-btn { border: 0; border-radius: 50%; background: var(--s2); }
+#toast { border-radius: 14px; } #toast:not(.bad):not(.pr) { background: var(--tx); }
+.tbtn button { border: 0; box-shadow: none; }
+.sheetbox { border-top: 0; border-radius: 22px 22px 0 0; }
+.sheetbox.anim { animation: up .32s cubic-bezier(.32, .72, 0, 1); }
+
+/* tab bar: tinted active tab instead of an underline */
+nav { border-top: .5px solid var(--sep); background: rgba(18, 20, 23, .85); }
+nav button.on span { text-decoration: none; }
+nav button.on, nav button.on .ic { color: var(--amber); }
+
+/* grouped lists (iOS Settings style): one rounded block, hairline separators */
+.list.grp { gap: 0; background: var(--s1); border-radius: var(--r-card); overflow: hidden; }
+.list.grp > .row { border-radius: 0; background: transparent; position: relative; }
+.list.grp > .row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: .5px; background: var(--sep); }
+.list.grp > button.row:active { transform: none; background: var(--s2); }
+.list.grp > .row.next { background: transparent; }
+.list.grp > .row.routine.addon { border-style: none; }
+.list.grp .row .tag { background: transparent; padding: 0; color: var(--mu); font-size: 13px; }
+.list.grp .row.next .tag { color: var(--amber); font-weight: 700; }
+
+/* ---------- Home ---------- */
+.home .top { margin: 4px 0 10px; }
+.home .cap { color: var(--mu); font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+.home .top h1 { font-family: var(--font); font-weight: 800; font-size: 34px; letter-spacing: -.02em; line-height: 1.1; }
+.home h2 { color: var(--tx); font-size: 20px; font-weight: 750; letter-spacing: -.02em; margin: 22px 2px 8px; }
+.home .row { padding: 12px 16px; min-height: 60px; }
+.home .row.routine b { font-size: 22px; }
+.home .row .mu { font-size: 13px; }
+/* rank card: emoji badge + name + streak pill, thick amber progress */
+.rank .rk-top { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; }
+.rk-ic { width: 46px; height: 46px; flex: none; border-radius: 50%; background: var(--s2); display: grid; place-items: center; font-size: 24px; line-height: 1; }
+.rk-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rk-name b { font-size: 18px; font-weight: 750; letter-spacing: -.02em; line-height: 1.25; word-break: keep-all; }
+.rk-name .small { font-size: 12.5px; }
+.rank .streak { flex: none; font-size: 13px; padding: 5px 10px; border-radius: 99px; background: rgba(255, 138, 61, .14); color: var(--amber); }
+.rank .prog { height: 8px; margin: 14px 0 8px; } .rank .prog i { background: var(--amber); }
+.rank .rk-sub { font-size: 12.5px; }
+/* this-week numbers: one card split into three, label on top (Apple Fitness summary) */
+.week { gap: 0; background: var(--s1); border-radius: var(--r-card); margin: 10px 0; }
+.week > div { background: transparent; border-radius: 0; padding: 12px 14px; flex-direction: column-reverse; justify-content: flex-end; position: relative; }
+.week > div + div::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: .5px; background: var(--sep); }
+.week .mu { font-size: 12px; font-weight: 600; }
+.week .big { font-size: 28px; line-height: 1.1; }
+.advice { padding: 12px 16px; } .advice, .advice.rest { border: 0; }
+.resume { border: 0; background: rgba(255, 138, 61, .10); }
+
+/* ---------- Workout (Apple Fitness feel) ---------- */
+.wtop .icon-btn { width: 36px; height: 36px; }
+.wtop .btn.small { border-radius: 99px; padding: 0 16px; color: var(--bad); font-weight: 700; }
+.prog { height: 4px; }
+.strip .chip { border-radius: 50%; min-width: 36px; width: 36px; height: 36px; background: var(--s2); }
+.strip .chip.lst { border-radius: 50%; }
+.strip .chip.part { box-shadow: inset 0 0 0 2px var(--amber); }
+.strip .chip.full { box-shadow: none; background: rgba(79, 199, 166, .18); color: var(--ok); }
+.strip .chip.on { box-shadow: none; background: var(--tx); color: #101316; }
+.exhead h2 { font-size: 24px; letter-spacing: -.02em; }
+.panel { background: var(--s1); border-radius: 20px; padding: 14px; }
+/* +/- become round buttons */
+.duo .step, .panel .duo .step, .panel .duo .stepper.small .step { width: 44px; height: 44px; border-radius: 50%; justify-self: center; }
+.duo .stepper, .panel .duo .stepper { grid-template-columns: 44px 1fr 44px; }
+.duo .val span { white-space: normal; word-break: keep-all; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* RIR as an iOS segmented control: grey track, the chosen value is a light pill inside it */
+.panel .rir { gap: 0; } .panel .rir .rirlab { margin-right: 8px; }
+.rir .chip, .panel .rir .chip { height: 36px; margin: 0; border-radius: 0; background: var(--s2); color: var(--mu); }
+.rir > button.chip:first-of-type { border-radius: 10px 0 0 10px; } .rir > button.chip:last-of-type { border-radius: 0 10px 10px 0; }
+.rir .chip.on, .panel .rir .chip.on { background: var(--tx); color: #101316; border-radius: 10px; box-shadow: inset 0 0 0 2px var(--s2); }
+.rir .chip:active { transform: none; }
+.ladder .chip { border-radius: 99px; }
+.restrow .chip { border-radius: 99px; }
+.panel .btn.big { border-radius: 14px; min-height: 54px; font-size: 18px; }
+/* "last time" pill */
+.phead .last { border: 0; border-radius: 14px; padding: 5px 12px; }
+.last { background: rgba(255, 138, 61, .12); } .last.same { background: rgba(79, 199, 166, .12); } .last.none { background: var(--s2); }
+/* set list: one grouped block */
+.sets { gap: 0; background: var(--s1); border-radius: var(--r-card); overflow: hidden; padding-bottom: 2px; }
+.shead { padding: 8px 12px 4px; }
+.srow { border-radius: 0; background: transparent; position: relative; min-height: 44px; }
+.srow + .srow::before { content: ""; position: absolute; top: 0; left: 12px; right: 0; height: .5px; background: var(--sep); }
+.srow:active { transform: none; background: var(--s2); }
+.srow.sel { background: var(--s2); box-shadow: inset 3px 0 0 var(--amber); }
+.srow.done { background: transparent; }
+.srow.done.sel { background: var(--s2); }
+/* timer bar: frosted, like the tab bar */
+.tbar { border-top: .5px solid var(--sep); background: rgba(18, 20, 23, .85); }
+.tbtn button { border-radius: 99px; background: var(--s2); }
+/* full-screen timer: round iOS Clock-style buttons, controls sit low for the thumb */
+.tfull .tnextset { margin-top: auto; }
+.tfull .tfbtn { margin-top: auto; display: flex; justify-content: space-between; padding: 0 8px; }
+.tfbtn .btn { width: 76px; height: 76px; min-height: 0; border-radius: 50%; font-size: 20px; padding: 0; }
+.tnextset .step { width: 52px; height: 52px; border-radius: 50%; justify-self: center; }
+.tnextset .stepper { grid-template-columns: 52px 1fr 52px; }
+.tfull .btn.big { margin-bottom: 6px; }
