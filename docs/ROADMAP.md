@@ -6,7 +6,7 @@
 |---|---|---|
 | **A. 쉬는 시간 화면** | 5. 휴식 끝 알람: 이어폰으로 음악을 들어도 들리는 육상 타이머 비프음<br>6. 타이머를 누르면 전체 화면 (큰 숫자, 버튼 3개: 다음 세트 무게·횟수 / 일시정지 / ±15초) | 배포 완료 (pp-v15, 수정 pp-v16) · iPhone 확인 대기 → [spec](superpowers/specs/2026-12-03-rest-screen-design.md) |
 | **B. 시작 전 화면** | 2. 루틴을 시작하기 전에 지난번 기록을 보여 주고, 운동을 바꾸거나 건너뛴 뒤 시작 (바꾸기·건너뛰기 기능은 이미 있음) | 배포 완료 (pp-v17) · Codex 리뷰 반영 · iPhone 확인 대기 |
-| **C. 동기 부여** | 7. 지금까지 든 무게 총량으로 등급 매기기 (Nike Run Club 레벨 참고)<br>8. Weekly/Daily Streak을 운동이 끝날 때 축하 (나중에 grill me로 더 정함) | 브랜치 `feature/motivation-c` (pp-v18) · PC 확인 대기 → [spec](superpowers/specs/2026-12-04-motivation-design.md) |
+| **C. 동기 부여** | 7. 지금까지 든 무게 총량으로 등급 매기기 (Nike Run Club 레벨 참고)<br>8. Weekly/Daily Streak을 운동이 끝날 때 축하 (나중에 grill me로 더 정함) | 배포 완료 (pp-v18) · Codex 리뷰 반영 · iPhone 확인 대기 → [spec](superpowers/specs/2026-12-04-motivation-design.md) |
 | **E. 콘텐츠** | 1. 운동 종류 더 넣기 | 대기 |
 | **D. 겉모습** | 3. 애플 디자인을 참고해 UI 다듬기<br>4. 지금 테마는 유지하고 다른 테마도 고를 수 있게 (나중에 해도 됨) | 대기 |
 
@@ -37,8 +37,8 @@
 - Codex 리뷰 REV-C-001~009 반영(자정이 없는 서머타임 날, 미래 날짜 기록, 일요일 자정을 넘긴 운동, 다른 탭에서 지운 기록, 백업 복원 시 목표값, 반올림). Streak은 "운동한 날" 기준이라 문구도 "일"로 통일.
 
 ## 다음에 할 일
-1. iPhone에서 `docs/DEVICE-TEST.md`의 pp-v15·pp-v16·pp-v17 항목 확인.
-2. **C. 동기 부여**: PC에서 확인 → Codex 리뷰 → "배포해"면 main에 배포.
+1. iPhone에서 `docs/DEVICE-TEST.md`의 pp-v15·pp-v16·pp-v17·pp-v18 항목 확인.
+2. **E. 콘텐츠** 시작: 운동 종류 더 넣기 (그다음 D. 겉모습).
 3. 자동 테스트 보강(Node.js가 있는 환경에서): Codex 추천 3묶음
    - 시작 전 화면의 바꾸기·건너뛰기·시간 제한 결과와 루틴 불변
    - 팝업 이동과 두 탭 동기화
