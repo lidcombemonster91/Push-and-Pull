@@ -29,9 +29,9 @@ export function ymd(t) {
 }
 export function weekStart(t) {
   const d = new Date(t);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday
-  return d.getTime();
+  // go to Monday's calendar date first, then take its local midnight: a DST-skipped Sunday midnight
+  // must not shift the whole week by an hour (REV-C-001)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime();
 }
 
 // Epley. Only meaningful for 1..12 reps.
@@ -270,12 +270,15 @@ export function rankFor(totalKg) {
 /**
  * Weekly streak. A week (Monday start) counts when it has >= goal distinct workout days.
  * The current week never breaks the streak: if it is not met yet, counting starts from last week.
+ * Sessions after `now` are ignored (wrong device clock / restored backup).
  * Returns { weeks, thisWeek (days so far), goal, met (this week reached the goal) }.
  */
+/** Weekly goal as an integer 1..7; 3 when missing or unusable (also used when adopting stored/imported data). */
+export const normGoal = (g) => { const n = Math.round(+g); return Number.isFinite(n) && n >= 1 ? Math.min(7, n) : 3; };
 export function weekStreak(sessions, goal = 3, now = Date.now()) {
-  goal = Math.max(1, Math.min(7, Math.round(goal) || 3));
+  goal = normGoal(goal);
   const days = {};
-  for (const s of sessions) if (s.status === 'done') (days[weekStart(s.startedAt)] ||= new Set()).add(ymd(s.startedAt));
+  for (const s of sessions) if (s.status === 'done' && s.startedAt <= now) (days[weekStart(s.startedAt)] ||= new Set()).add(ymd(s.startedAt));
   const n = (ws) => (days[ws] ? days[ws].size : 0);
   const cw = weekStart(now), thisWeek = n(cw), met = thisWeek >= goal;
   let weeks = met ? 1 : 0;

@@ -1,9 +1,9 @@
 // Deploy-update path: with GitHub Pages' HTTP caching (max-age=600), a phone that already has the app
 // must switch to the new version on the next open, without reinstalling.
 import { createRequire } from 'node:module'; import assert from 'node:assert/strict';
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const site = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-site-'));
 for (const f of ['index.html', 'sw.js', 'manifest.webmanifest']) fs.copyFileSync(path.join(root, f), path.join(site, f));
 for (const d of ['css', 'js', 'icons', 'fonts']) fs.cpSync(path.join(root, d), path.join(site, d), { recursive: true });

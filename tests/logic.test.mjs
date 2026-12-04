@@ -231,3 +231,19 @@ test('weekStreak: distinct days per Monday week, current week never breaks it', 
   assert.equal(L.weekStreak(sess, 4, now).weeks, 0, 'higher goal');
   assert.equal(L.weekStreak([], undefined, now).goal, 3);
 });
+
+test('weekStreak ignores future sessions; normGoal clamps (REV-C-002/006)', () => {
+  const day = (y, mo, d, h = 18) => new Date(y, mo - 1, d, h).getTime();
+  const s = (t) => mkSess(String(t), t, 'e', [mkSet(10, 10)]);
+  const now = day(2026, 12, 2);
+  assert.deepEqual(L.weekStreak([s(day(2026, 12, 4))], 1, now), { weeks: 0, thisWeek: 0, goal: 1, met: false });
+  assert.equal(L.weekStreak([s(day(2026, 12, 10))], 1, now).weeks, 0, 'future week');
+  assert.equal(L.normGoal(99), 7); assert.equal(L.normGoal('3'), 3); assert.equal(L.normGoal(undefined), 3); assert.equal(L.normGoal(0), 3); assert.equal(L.normGoal('x'), 3);
+});
+
+test('weekStart: every day of a week maps to the same Monday 00:00 (REV-C-001)', () => {
+  for (let d = 30; d <= 36; d++) {
+    const t = new Date(2026, 10, d, 0, 30).getTime(); // Nov 30 (Mon) .. Dec 6 (Sun)
+    assert.equal(L.weekStart(t), new Date(2026, 10, 30).getTime());
+  }
+});

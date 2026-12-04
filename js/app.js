@@ -35,9 +35,11 @@ const fmtMD = (ts) => { const d = new Date(ts); return EN ? `${MONTHS_EN[d.getMo
 const fmtClock = (t) => new Date(t).toTimeString().slice(0, 5);
 const fmtVol = (v) => (v >= 10000 ? (v / 1000).toFixed(1) + 't' : Math.round(v) + 'kg');
 const range = (e) => `${e.repMin}~${e.repMax}`;
-const fmtTon = (kg) => { const t = kg / 1000; return (t >= 100 ? Math.round(t).toLocaleString('en-US') : String(+t.toFixed(1))) + 't'; };
+// Totals round DOWN and remaining amounts round UP, so nothing looks earned before it is (REV-C-008)
+const fmtTon = (kg) => { const t = kg / 1000; return (t >= 100 ? Math.floor(t).toLocaleString('en-US') : String(Math.floor(kg / 100) / 10)) + 't'; };
+const fmtLeft = (kg) => (kg < 1000 ? Math.ceil(kg) + 'kg' : (kg >= 100000 ? Math.ceil(kg / 1000).toLocaleString('en-US') : String(Math.ceil(kg / 100) / 10)) + 't');
 const rankLabel = (r) => `${r.icon} ${tr(r.theme)} Lv.${r.level} · ${tr(r.name)}`;
-const weekGoal = () => S.settings.weekGoal || 3;
+const weekGoal = () => L.normGoal(S.settings.weekGoal);
 
 // Home: lifetime-volume rank + weekly streak (C. motivation)
 function motivationCard() {
@@ -45,21 +47,23 @@ function motivationCard() {
   const r = L.rankFor(total), st = L.weekStreak(S.sessions, weekGoal());
   return `<section class="card rank">
     <div class="rk-top"><b>${r.cur ? rankLabel(r.cur) : tr('🏁 첫 등급에 도전 중')}</b><span class="streak">${st.weeks ? tr('🔥 {w}주 연속', { w: st.weeks }) : tr('🔥 Streak 시작 전')}</span></div>
-    <div class="prog"><i style="width:${Math.round(r.pct * 100)}%"></i></div>
-    <div class="rk-sub mu small"><span>${r.next ? tr('누적 {t} · 다음: {n} {k}', { t: fmtTon(total), n: tr(r.next.name), k: fmtTon(r.next.kg) }) : tr('누적 {t} · 최고 등급 달성!', { t: fmtTon(total) })}</span><span>${tr('이번 주 {c}/{g}회', { c: st.thisWeek, g: st.goal })}</span></div>
+    <div class="prog"><i style="width:${Math.floor(r.pct * 100)}%"></i></div>
+    <div class="rk-sub mu small"><span>${r.next ? tr('누적 {t} · 다음: {n} {k}', { t: fmtTon(total), n: tr(r.next.name), k: fmtTon(r.next.kg) }) : tr('누적 {t} · 최고 등급 달성!', { t: fmtTon(total) })}</span><span>${tr('이번 주 {c}/{g}일', { c: st.thisWeek, g: st.goal })}</span></div>
   </section>`;
 }
 
-// Finish summary: streak celebration + rank progress, comparing with/without this session
+// Finish summary: streak celebration + rank progress, comparing with/without this session.
+// Streak is anchored to the week the session STARTED in, so a workout crossing Sunday midnight still celebrates (REV-C-003).
 function motivationSummary(sid) {
-  const without = S.sessions.filter((s) => s.id !== sid), bw = S.settings.bodyweight;
-  const st = L.weekStreak(S.sessions, weekGoal()), st0 = L.weekStreak(without, weekGoal());
+  const sess = S.sessions.find((s) => s.id === sid); if (!sess) return '';
+  const without = S.sessions.filter((s) => s.id !== sid), bw = S.settings.bodyweight, at = sess.startedAt;
+  const st = L.weekStreak(S.sessions, weekGoal(), at), st0 = L.weekStreak(without, weekGoal(), at);
   const r = L.rankFor(L.lifetimeVolume(S.sessions, bw)), r0 = L.rankFor(L.lifetimeVolume(without, bw));
-  const streak = st.met && !st0.met ? `<b class="big-line">${tr('🔥 {w}주 연속 달성!', { w: st.weeks })}</b><p class="mu small">${tr('이번 주 목표 {g}회를 채웠어요', { g: st.goal })}</p>`
-    : st.met ? `<b>${tr('🔥 {w}주 연속', { w: st.weeks })}</b><p class="mu small">${tr('이번 주 {c}번째 운동이에요', { c: st.thisWeek })}</p>`
-    : `<b>${tr('이번 주 {c}/{g}회', { c: st.thisWeek, g: st.goal })}</b><p class="mu small">${tr('{n}회 더 하면 {w}주 연속', { n: st.goal - st.thisWeek, w: st.weeks + 1 })}</p>`;
+  const streak = st.met && !st0.met ? `<b class="big-line">${tr('🔥 {w}주 연속 달성!', { w: st.weeks })}</b><p class="mu small">${tr('이번 주 목표 {g}일을 채웠어요', { g: st.goal })}</p>`
+    : st.met ? `<b>${tr('🔥 {w}주 연속', { w: st.weeks })}</b><p class="mu small">${tr('이번 주 운동한 날: {c}일', { c: st.thisWeek })}</p>`
+    : `<b>${tr('이번 주 {c}/{g}일', { c: st.thisWeek, g: st.goal })}</b><p class="mu small">${tr('{n}일 더 하면 {w}주 연속', { n: st.goal - st.thisWeek, w: st.weeks + 1 })}</p>`;
   const rank = r.index > r0.index ? `<b class="big-line">${tr('🎉 새 등급!')}</b><p>${rankLabel(r.cur)}</p>`
-    : r.next ? `<p class="mu small">${tr('다음 등급 {n}까지 {k}', { n: tr(r.next.name), k: fmtTon(r.toNext) })}</p>` : '';
+    : r.next ? `<p class="mu small">${tr('다음 등급 {n}까지 {k}', { n: tr(r.next.name), k: fmtLeft(r.toNext) })}</p>` : '';
   return `<section class="card cheer center">${streak}${rank}</section>`;
 }
 
@@ -657,6 +661,8 @@ function closeSheet() {
   const wasTimer = ui.sheet?.type === 'timer'; ui.sheet = null; ui.startDraft = null; if (wasTimer) render(); else renderSheet();
 }
 function renderSheet() {
+  // summary of a session deleted in another tab: close instead of crashing (REV-C-004)
+  if (ui.sheet?.type === 'summary' && !S.sessions.some((x) => x.id === ui.sheet.sid)) ui.sheet = null;
   const sh = ui.sheet;
   if (!sh) {
     const wasOpen = $sheet.className === 'open';
