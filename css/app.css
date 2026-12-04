@@ -333,6 +333,13 @@ nav button { min-height: 48px; padding: 4px 0; }
 .row.vol input[type=range] { flex: 1; min-height: 0; padding: 0; border: 0; box-shadow: none; background: transparent; accent-color: var(--amber); height: 32px; }
 .row.vol .volv { font-family: var(--num); font-size: 20px; width: 22px; text-align: right; }
 
+/* ---- start sheet: today's exercise list (pp-v17) ---- */
+.list.plan { margin: 8px 0 4px; }
+.row.pre { padding: 4px 4px 4px 12px; } .row.pre .grow { cursor: default; min-width: 0; }
+.row.pre b { font-size: 15px; } .row.pre small.en { display: none; }
+.pbtn { display: flex; gap: 4px; flex: none; } .pbtn .btn { min-height: 36px; padding: 0 9px; font-size: 13px; }
+.row.pre.skip { opacity: .55; } .row.pre.skip b { text-decoration: line-through; }
+
 /* ---- full-screen rest timer (pp-v15) ---- */
 .tt, .tring { text-align: left; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; }
 .tring { display: grid; place-items: center; }

@@ -9,7 +9,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v16'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v17'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -131,14 +131,16 @@ function startSession(routineId, o) {
   if (active()) { ui.inWorkout = true; return render(); }
   const r = S.routines[routineId];
   if (!r || !r.items.length) return toast(tr('루틴에 운동이 없습니다. 먼저 운동을 추가하세요.'), 'bad');
-  const items = r.items.filter((i) => S.exercises[i.exerciseId]);
-  if (!items.length) return toast(tr('루틴의 운동 정보를 찾을 수 없습니다.'), 'bad');
+  // o.plan: today's list from the start sheet (swapped / skipped there, the routine itself is untouched)
+  const items = (o.plan || r.items).filter((i) => !i.skipped && S.exercises[i.exerciseId]);
+  if (!items.length) return toast(o.plan ? tr('운동을 하나 이상 남겨 두세요') : tr('루틴의 운동 정보를 찾을 수 없습니다.'), 'bad');
   const fit = L.fitToTime(items, o.minutes);
   const sess = {
     id: uid(), routineId, routineName: r.name, startedAt: Date.now(), endedAt: null, status: 'active',
     pre: { condition: o.cond, fatigue: o.fat }, post: null, pain: [], curEx: 0, timeLimit: o.minutes || 0,
-    exercises: fit.items.map((i) => buildExercise(i.exerciseId, i)),
+    exercises: fit.items.map((i) => { const ex = buildExercise(i.exerciseId, i); if (i.from) ex.replacedFrom = i.from; return ex; }),
   };
+  ui.startDraft = null;
   S.sessions.push(sess); S.activeId = sess.id; S.timer = null; save();
   ui.inWorkout = true; ui.setIdx = null; ui.sheet = null; ui.focusPanel = true;
   wakeLock(true);
@@ -161,6 +163,14 @@ function prevFor(ex, idx) {
   if (!hit) return null;
   const sess = S.sessions.find((x) => x.exercises.includes(h));
   return { ...hit, date: sess ? `${new Date(sess.startedAt).getMonth() + 1}/${new Date(sess.startedAt).getDate()}` : '' };
+}
+// "지난번 22.5kg × 10 · 12/1": the heaviest work set of the last finished session with this exercise
+function lastLine(e) {
+  const h = lastHist(e.id, e.mode)[0];
+  if (!h) return tr('기록 없음');
+  const top = L.doneWork(h).reduce((a, s) => (s.weight > a.weight ? s : a));
+  const d = new Date(S.sessions.find((x) => x.exercises.includes(h))?.startedAt || 0);
+  return `${tr('지난번')} ${fmtNum(top.weight ?? 0)}kg × ${top.reps} · ${d.getMonth() + 1}/${d.getDate()}`;
 }
 function suggestionFor(ex) {
   const h = lastHist(ex.exerciseId, ex.snap.mode);
@@ -602,7 +612,11 @@ function toggle(k, label, note) {
 }
 
 // ================= Sheets =================
-function closeSheet() { const wasTimer = ui.sheet?.type === 'timer'; ui.sheet = null; if (wasTimer) render(); else renderSheet(); }
+function closeSheet() {
+  // swapping an exercise on the start sheet: closing goes back to the start sheet, not out of it
+  if (ui.startDraft && (ui.sheet?.type === 'startAlt' || ui.pickCtx === 'start-replace')) { ui.pickCtx = null; ui.sheet = ui.startDraft; return renderSheet(); }
+  const wasTimer = ui.sheet?.type === 'timer'; ui.sheet = null; ui.startDraft = null; if (wasTimer) render(); else renderSheet();
+}
 function renderSheet() {
   const sh = ui.sheet;
   if (!sh) {
@@ -624,7 +638,7 @@ function renderSheet() {
   $app.inert = true; // background can't be tabbed to or read while the sheet is open
   // animate only when a sheet appears; replaying it on every re-render flashes the screen behind
   const fresh = opening || $sheet.dataset.type !== sh.type, anim = fresh ? ' anim' : '';
-  const scrolled = fresh ? 0 : $sheet.querySelector('.sheetbox')?.scrollTop || 0;
+  const scrolled = fresh ? sh.scroll || 0 : $sheet.querySelector('.sheetbox')?.scrollTop || 0;
   $sheet.dataset.type = sh.type;
   $sheet.innerHTML = `<div class="scrim${anim}" data-a="closeSheet"></div><div class="sheetbox${sh.type === 'timer' ? ' full' : ''}${anim}" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"><div class="grab"></div><button class="xbtn" data-a="closeSheet" aria-label="${tr('닫기')}">${icon('x')}</button>${f(sh)}</div>`;
   $sheet.querySelector('.sheetbox').scrollTop = scrolled;
@@ -639,13 +653,16 @@ const chips = (name, n, cur, labels) => `<div class="chips">${Array.from({ lengt
 const SHEETS = {
   timer: () => timerFullHTML(),
   start(sh) {
-    const r = S.routines[sh.rid];
+    const r = S.routines[sh.rid], on = sh.plan.filter((p) => !p.skipped);
     return `<h3>${tr('{r} 시작', { r: esc(r.name) })}</h3>
-    <p class="mu small">${r.items.length}${tr('종목 · 약')} ${Math.round(L.estimateSec(r.items) / 60)}${tr('분')}</p>
+    <p class="mu small">${on.length}${tr('종목 · 약')} ${Math.round(L.estimateSec(on) / 60)}${tr('분')}</p>
+    <div class="list plan">${sh.plan.map((p, i) => { const e = S.exercises[p.exerciseId]; if (!e) return ''; return `<div class="row item pre ${p.skipped ? 'skip' : ''}"><div class="grow"><b>${i + 1}. ${exName(e)}</b><p class="mu small">${p.skipped ? tr('건너뜀') : lastLine(e)}${p.from && S.exercises[p.from] ? ' · ' + tr('{n} 대신', { n: esc(nm(S.exercises[p.from])) }) : ''}</p></div>
+      <div class="pbtn"><button class="btn small" data-a="pSwap" data-id="${i}" ${p.skipped ? 'disabled' : ''}>${tr('바꾸기')}</button><button class="btn small" data-a="pSkip" data-id="${i}">${p.skipped ? tr('되돌리기') : tr('건너뛰기')}</button></div></div>`; }).join('')}</div>
+    <p class="mu small">${tr('바꾸기·건너뛰기는 오늘 운동에만 적용돼요. 루틴은 그대로예요.')}</p>
     <label class="lab">${tr('운동 전 컨디션')} <span class="mu">${tr('(1 나쁨 – 5 최고)')}</span></label>${chips('sCond', 5, sh.cond)}
     <label class="lab">${tr('피로도')} <span class="mu">${tr('(1 없음 – 5 매우 피곤)')}</span></label>${chips('sFat', 5, sh.fat)}
     <label class="lab">${tr('시간 제한')}</label><div class="chips">${[[0, tr('없음')], [30, tr('30분')], [45, tr('45분')], [60, tr('60분')]].map(([v, n]) => `<button class="chip ${sh.min === v ? 'on' : ''}" data-a="sMin" data-id="${v}">${n}</button>`).join('')}</div>
-    ${sh.min ? `<p class="mu small">${(() => { const f = L.fitToTime(r.items, sh.min); return f.removedSets || f.dropped.length ? tr('세트 {s}개 줄이고 운동 {d}개 제외 (후반 운동부터)', { s: f.removedSets, d: f.dropped.length }) : tr('조정 없이 시간 안에 끝낼 수 있어요'); })()}</p>` : ''}
+    ${sh.min ? `<p class="mu small">${(() => { const f = L.fitToTime(on, sh.min); return f.removedSets || f.dropped.length ? tr('세트 {s}개 줄이고 운동 {d}개 제외 (후반 운동부터)', { s: f.removedSets, d: f.dropped.length }) : tr('조정 없이 시간 안에 끝낼 수 있어요'); })()}</p>` : ''}
     ${sh.cond <= 2 || sh.fat >= 4 ? tr('<p class="warnline">컨디션이 좋지 않아요. 무리한 증량은 피하고 RIR을 여유 있게 잡으세요.</p>') : ''}
     <button class="btn primary big" data-a="doStart">${tr('운동 시작')}</button>`;
   },
@@ -678,6 +695,14 @@ const SHEETS = {
     return `<h3>${tr('대체 운동')}</h3><p class="mu small">${tr('기구가 혼잡하거나 불편할 때 교체하세요. 서로 다른 운동의 중량은 비교하지 않고, 각 운동의 기록을 따로 불러옵니다.')}</p>
     <div class="list">${alts.map((a) => `<button class="row" data-a="replaceWith" data-id="${esc(a.id)}"><div><b>${exName(a)}</b><p class="mu small">${tx(MODES[a.mode])} · ${a.sets}×${range(a)}</p></div>${icon('chev')}</button>`).join('') || tr('<p class="empty">등록된 대체 운동이 없습니다.</p>')}</div>
     <button class="btn big" data-a="pickReplace">${tr('라이브러리에서 선택')}</button>`;
+  },
+  // swap one exercise on the start sheet (today only)
+  startAlt(sh) {
+    const p = ui.startDraft.plan[sh.idx], base = S.exercises[p.base.exerciseId];
+    const ids = [...new Set([p.base.exerciseId, ...(base?.alts || [])])].filter((id) => id !== p.exerciseId && S.exercises[id]);
+    return `<h3>${tr('대체 운동')}</h3><p class="mu small">${tr('오늘 운동에만 적용돼요. 루틴은 그대로예요.')}</p>
+    <div class="list">${ids.map((id) => { const a = S.exercises[id]; return `<button class="row" data-a="pAlt" data-id="${esc(id)}"><div><b>${exName(a)}</b><p class="mu small">${id === p.base.exerciseId ? tr('원래 운동') : lastLine(a)}</p></div>${icon('chev')}</button>`; }).join('') || tr('<p class="empty">등록된 대체 운동이 없습니다.</p>')}</div>
+    <button class="btn big" data-a="pLib">${tr('라이브러리에서 선택')}</button>`;
   },
   plate(sh) {
     const s = active(), ex = s.exercises[s.curEx];
@@ -769,6 +794,7 @@ function pickerReturn(exId) {
     s.exercises.push(buildExercise(exId, { sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest }));
     s.curEx = s.exercises.length - 1; ui.setIdx = null; closeSheet(); save(); render(); toast(tr('운동을 추가했습니다'));
   } else if (p === 'session-replace') replaceCurrent(exId);
+  else if (p === 'start-replace') swapPlan(exId);
   else if (p === 'routine-add') {
     const r = S.routines[ui.routineId], ex = S.exercises[exId];
     r.items.push({ id: uid(), exerciseId: exId, sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest }); r.updatedAt = Date.now();
@@ -791,6 +817,21 @@ function replaceCurrent(newId) {
   else { s.exercises[i] = fresh; fresh.replacedFrom = old.exerciseId; }
   ui.setIdx = null; closeSheet(); save(); render(); toast(EN ? `Switched to ${nm(ex)}` : `${ex.ko}(으)로 변경`);
 }
+// Start sheet: today's plan. Each entry keeps the routine item it came from (base), so swapping back restores it.
+function openStartSheet(rid) {
+  const r = S.routines[rid];
+  const plan = r.items.filter((i) => S.exercises[i.exerciseId]).map((i) => ({ ...i, skipped: false, from: null, base: i }));
+  ui.startDraft = { type: 'start', rid, cond: 3, fat: 3, min: 0, plan };
+  ui.sheet = ui.startDraft; renderSheet();
+}
+function swapPlan(newId) {
+  const d = ui.startDraft, idx = ui.swapIdx, p = d?.plan[idx], ex = S.exercises[newId];
+  if (!p || !ex) return;
+  d.plan[idx] = newId === p.base.exerciseId ? { ...p.base, skipped: false, from: null, base: p.base }
+    : { ...p.base, exerciseId: newId, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest, skipped: false, from: p.base.exerciseId, base: p.base };
+  ui.pickCtx = null; ui.sheet = d; renderSheet();
+  toast(EN ? `Today: ${nm(ex)}` : `오늘은 ${ex.ko}(으)로 해요`);
+}
 const keepGuide = (e, f, v) => (v === (guideText(e, f) || '').trim() ? e[f] || '' : v);
 function saveExerciseFromSheet() {
   const sh = ui.sheet, e = sh.ex, g = (id) => document.getElementById(id).value.trim();
@@ -811,9 +852,13 @@ const A = {
   tab: (id) => { ui.tab = id; ui.routineId = null; ui.sessionId = null; render(); },
   closeSheet: () => closeSheet(),
   // today
-  openStart: (id) => { ui.sheet = { type: 'start', rid: id, cond: 3, fat: 3, min: 0 }; renderSheet(); },
+  openStart: (id) => openStartSheet(id),
   sCond: (id) => { ui.sheet.cond = +id; renderSheet(); }, sFat: (id) => { ui.sheet.fat = +id; renderSheet(); }, sMin: (id) => { ui.sheet.min = +id; renderSheet(); },
-  doStart: () => { const sh = ui.sheet; startSession(sh.rid, { cond: sh.cond, fat: sh.fat, minutes: sh.min }); },
+  doStart: () => { const sh = ui.sheet; startSession(sh.rid, { cond: sh.cond, fat: sh.fat, minutes: sh.min, plan: sh.plan }); },
+  pSkip: (id) => { const p = ui.sheet.plan[+id]; p.skipped = !p.skipped; renderSheet(); },
+  pSwap: (id) => { ui.startDraft.scroll = $sheet.querySelector('.sheetbox')?.scrollTop || 0; ui.swapIdx = +id; ui.sheet = { type: 'startAlt', idx: +id }; renderSheet(); },
+  pAlt: (id) => swapPlan(id),
+  pLib: () => { ui.pickCtx = 'start-replace'; ui.sheet = { type: 'picker', q: '' }; renderSheet(); },
   resume: () => { ui.inWorkout = true; ui.focusPanel = true; wakeLock(true); render(); },
   exitWorkout: () => { ui.inWorkout = false; wakeLock(false); render(); },
   // workout

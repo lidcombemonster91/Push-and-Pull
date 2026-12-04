@@ -1,6 +1,13 @@
 // English UI dictionary. Keys are the Korean source strings used in the app (see tr() in i18n.js).
 // Placeholders like {n} are filled by tr(key, params). Missing keys fall back to Korean.
 export const EN_DICT = {
+ "바꾸기": "Swap",
+ "되돌리기": "Undo",
+ "{n} 대신": "instead of {n}",
+ "원래 운동": "Original exercise",
+ "운동을 하나 이상 남겨 두세요": "Keep at least one exercise",
+ "바꾸기·건너뛰기는 오늘 운동에만 적용돼요. 루틴은 그대로예요.": "Swaps and skips apply to today only. Your routine stays the same.",
+ "오늘 운동에만 적용돼요. 루틴은 그대로예요.": "Applies to today only. Your routine stays the same.",
  "전체 화면 타이머 열기": "Open full-screen timer",
  "알람 크기": "Alarm volume",
  "바꾸면 바로 들려줘요 · 6 = 기본": "Plays a preview when you change it · 6 = default",
