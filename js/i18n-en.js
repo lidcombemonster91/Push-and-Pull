@@ -466,6 +466,7 @@ export const EN_DICT = {
  "테마": "Theme",
  "기본": "Default",
  "라이트": "Light",
+ "핑크": "Pink",
  "덤벨 개당": "Dumbbell (each)",
  "바벨 총중량": "Barbell (total)",
  "머신 표시 중량": "Machine (stack)",

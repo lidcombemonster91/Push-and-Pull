@@ -458,3 +458,5 @@ main.pg > .tbl th { padding-top: 10px; } main.pg > .tbl td { border-top: .5px so
 .row.vol input[type=range]:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 6px; }
 /* 005: placeholder readable on the lighter field fill (4.5:1) */
 .list.grp input::placeholder { color: var(--mu); opacity: 1; }
+/* English alarm-volume row: the long hint squeezed the slider to a dot; keep the slider usable */
+.row.vol > div:first-child { flex: 1 1 0; min-width: 0; } .row.vol input[type=range] { min-width: 96px; }

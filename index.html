@@ -17,19 +17,22 @@
 <link rel="stylesheet" href="css/apple.css" id="th-apple">
 <link rel="stylesheet" href="css/iron.css" id="th-iron" media="not all">
 <link rel="stylesheet" href="css/light.css" id="th-light" media="not all">
+<link rel="stylesheet" href="css/pink.css" id="th-pink" media="not all">
 <script>
-// Theme before the first paint, so a saved IRON/light theme never flashes the default.
+// Theme before the first paint, so a saved theme never flashes the default.
 // Same rule as applyTheme() in js/app.js, which keeps it in step after that.
 (function () {
   var t = 'apple';
   try { t = JSON.parse(localStorage.getItem('pp:v1')).settings.theme; } catch (e) {}
-  if (t !== 'iron' && t !== 'light') t = 'apple';
+  if (t !== 'iron' && t !== 'light' && t !== 'pink') t = 'apple';
+  var lit = t === 'light' || t === 'pink';
   document.getElementById('th-apple').media = t === 'iron' ? 'not all' : 'all';
   document.getElementById('th-iron').media = t === 'iron' ? 'all' : 'not all';
-  document.getElementById('th-light').media = t === 'light' ? 'all' : 'not all';
+  document.getElementById('th-light').media = lit ? 'all' : 'not all';
+  document.getElementById('th-pink').media = t === 'pink' ? 'all' : 'not all';
   document.documentElement.setAttribute('data-theme', t);
-  if (t === 'light') {
-    document.querySelector('meta[name="theme-color"]').content = '#f2f2f7';
+  if (lit) {
+    document.querySelector('meta[name="theme-color"]').content = t === 'pink' ? '#fff0f6' : '#f2f2f7';
     document.querySelector('meta[name="color-scheme"]').content = 'light';
   }
 })();

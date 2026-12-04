@@ -1,0 +1,44 @@
+/* =====================================================================
+   PINK THEME ("공주님") — soft pink on top of light.css (apple.css +
+   light.css + this file are on when "핑크" is chosen). Rose accent,
+   blush backgrounds, plum text, a little crown on Home.
+   Text colours are picked for 4.5:1 on white and on the blush --bg/--s2:
+   --amber #c2185b ≈ 5.9:1 on white, --tx/--mu well above.
+   ===================================================================== */
+:root {
+  --bg: #fff0f6; --s1: #ffffff; --s2: #fde2ec; --s3: #f8c8da; --line: #f0b8cc;
+  --tx: #3d1f2b; --mu: #7a4a5c; --dim: #8a5a6c;
+  --amber: #c2185b; --ok: #0a7f5f; --bad: #c8102e;
+  --sep: rgba(194, 24, 91, .14);
+  --r-card: 20px;
+}
+html, body { background: linear-gradient(180deg, #fff0f6 0%, #fde7f1 100%) fixed; }
+
+/* status-bar strip (see light.css) in deep plum instead of near-black */
+@media (display-mode: standalone) { body::before { background: #3d1f2b; } }
+
+/* bars and sheets */
+nav, .tbar { background: rgba(255, 245, 250, .94); }
+.sheetbox { background: #fff5f9; }
+
+/* main actions in rose; selected chips/days rose with white text */
+.btn.primary { background: linear-gradient(180deg, #c2185b, #ad1457); color: #fff; }
+.btn.primary:active { background: #8e0e43; }
+.chip.on, .day.sel, .strip .chip.on, .rir .chip.on, .panel .rir .chip.on { background: var(--amber); color: #fff; }
+.seg button.on { color: var(--amber); box-shadow: 0 1px 4px rgba(194, 24, 91, .25); }
+.tg input:checked + .sw { background: #e05592; }
+#toast:not(.bad):not(.pr) { background: var(--tx); }
+
+/* tinted cards: blush and lilac instead of peach and blue */
+.card.warn, .advice, .sug.reduce { background: #ffe4ef; }
+.card.warn p { color: #7a1f45; }
+.advice.rest { background: #f1e8ff; }
+.resume, .rank .streak, .last { background: rgba(194, 24, 91, .10); }
+.last em { color: #7a1f45; } button.last:active { background: #fbd3e3; }
+.list.grp > .row.lad.cur { background: rgba(194, 24, 91, .10); }
+
+/* rank progress: rose to lilac */
+.rank .prog i { background: linear-gradient(90deg, #e05592, #a259c6); }
+
+/* a little crown on Home's title */
+.home .top h1::after { content: " 👑"; font-size: .7em; vertical-align: .15em; }
