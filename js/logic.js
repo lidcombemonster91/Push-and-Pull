@@ -242,6 +242,47 @@ export function validateBackup(o) {
   return null;
 }
 
+// ---------- Motivation: lifetime-volume rank + weekly streak ----------
+// Rank ladder: 4 themes x 5 levels, kg thresholds (approximate real-world weights). Names are Korean keys for tr().
+export const RANK_THEMES = [
+  { name: '동물', icon: '🐘', levels: [['코뿔소', 2300], ['코끼리', 6000], ['티라노사우루스', 9000], ['향유고래', 40000], ['대왕고래', 150000]] },
+  { name: '하늘', icon: '✈️', levels: [['힌덴부르크 비행선', 215000], ['보잉 787', 250000], ['보잉 747', 400000], ['에어버스 A380', 575000], ['안토노프 An-225', 640000]] },
+  { name: '우주', icon: '🚀', levels: [['팰컨 헤비', 1420000], ['우주왕복선', 2030000], ['SLS 로켓', 2600000], ['새턴 V', 2900000], ['스타십', 5000000]] },
+  { name: '건물', icon: '🏛️', levels: [['에펠탑', 7300000], ['피사의 사탑', 14500000], ['시드니 오페라하우스', 161000000], ['엠파이어 스테이트 빌딩', 365000000], ['부르즈 할리파', 500000000]] },
+];
+export const RANKS = RANK_THEMES.flatMap((t, ti) => t.levels.map(([name, kg], li) => ({ name, kg, theme: t.name, icon: t.icon, ti, level: li + 1 })));
+
+/** Sum of work-set volume over all finished sessions (kg). */
+export function lifetimeVolume(sessions, bodyweight = 0) {
+  return sessions.reduce((a, s) => (s.status === 'done' ? a + sessionStats(s, bodyweight).volume : a), 0);
+}
+
+/** cur = highest rank reached (null before the first), next = the one after (null at the top), pct = progress 0..1 from cur to next. */
+export function rankFor(totalKg) {
+  let i = -1;
+  while (i + 1 < RANKS.length && totalKg >= RANKS[i + 1].kg) i++;
+  const cur = i >= 0 ? RANKS[i] : null, next = RANKS[i + 1] || null;
+  const from = cur ? cur.kg : 0;
+  const pct = next ? Math.max(0, Math.min(1, (totalKg - from) / (next.kg - from))) : 1;
+  return { index: i, cur, next, pct, toNext: next ? next.kg - totalKg : 0 };
+}
+
+/**
+ * Weekly streak. A week (Monday start) counts when it has >= goal distinct workout days.
+ * The current week never breaks the streak: if it is not met yet, counting starts from last week.
+ * Returns { weeks, thisWeek (days so far), goal, met (this week reached the goal) }.
+ */
+export function weekStreak(sessions, goal = 3, now = Date.now()) {
+  goal = Math.max(1, Math.min(7, Math.round(goal) || 3));
+  const days = {};
+  for (const s of sessions) if (s.status === 'done') (days[weekStart(s.startedAt)] ||= new Set()).add(ymd(s.startedAt));
+  const n = (ws) => (days[ws] ? days[ws].size : 0);
+  const cw = weekStart(now), thisWeek = n(cw), met = thisWeek >= goal;
+  let weeks = met ? 1 : 0;
+  for (let ws = weekStart(cw - 1); n(ws) >= goal; ws = weekStart(ws - 1)) weeks++; // cw - 1 = last moment of the previous week (DST-safe)
+  return { weeks, thisWeek, goal, met };
+}
+
 /**
  * Rule-based recovery advice from recent sessions. Returns [{level:'rest'|'deload', msg}] (empty = nothing to flag).
  * Never changes data; shown as a hint on the Today screen.

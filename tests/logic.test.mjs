@@ -197,3 +197,37 @@ test('suggest with an owned-dumbbell ladder jumps to the next owned weight, not 
   const r = L.suggest([fail('a', 2), fail('b', 1)], { ...T, ladder: [10, 15, 20, 25] });
   assert.equal(r.type, 'reduce'); assert.equal(r.to, 15);
 });
+
+test('rank ladder: ascending, 4 themes x 5 levels, rankFor boundaries', () => {
+  assert.equal(L.RANKS.length, 20);
+  for (let i = 1; i < L.RANKS.length; i++) assert.ok(L.RANKS[i].kg > L.RANKS[i - 1].kg, `rank ${i} heavier than ${i - 1}`);
+  const z = L.rankFor(0); assert.equal(z.cur, null); assert.equal(z.next.name, '코뿔소'); assert.equal(z.pct, 0);
+  const a = L.rankFor(2300); assert.equal(a.cur.name, '코뿔소'); assert.equal(a.cur.level, 1); assert.equal(a.next.name, '코끼리');
+  const m = L.rankFor(150000); assert.equal(m.cur.theme, '동물'); assert.equal(m.cur.level, 5); assert.equal(m.next.theme, '하늘');
+  const top = L.rankFor(1e12); assert.equal(top.cur.name, '부르즈 할리파'); assert.equal(top.next, null); assert.equal(top.pct, 1);
+});
+
+test('lifetimeVolume counts finished sessions only', () => {
+  const done = mkSess('a', 1, 'e', [mkSet(100, 10)]);
+  const act = { ...mkSess('b', 2, 'e', [mkSet(100, 10)]), status: 'active' };
+  assert.equal(L.lifetimeVolume([done, act]), 1000);
+});
+
+test('weekStreak: distinct days per Monday week, current week never breaks it', () => {
+  const day = (y, mo, d, h = 18) => new Date(y, mo - 1, d, h).getTime();
+  const s = (t, id = String(t)) => mkSess(id, t, 'e', [mkSet(10, 10)]);
+  // 2026-11-16 (Mon) week: 3 days; 2026-11-23 week: 3 days; 2026-11-30 week (current): 1 day
+  const sess = [day(2026, 11, 16), day(2026, 11, 18), day(2026, 11, 20), day(2026, 11, 23), day(2026, 11, 25), day(2026, 11, 27), day(2026, 11, 30)].map((t) => s(t));
+  const now = day(2026, 12, 2);
+  assert.deepEqual(L.weekStreak(sess, 3, now), { weeks: 2, thisWeek: 1, goal: 3, met: false });
+  // two sessions on the same day count once
+  const same = [...sess, s(day(2026, 11, 30, 20), 'x')];
+  assert.equal(L.weekStreak(same, 3, now).thisWeek, 1);
+  // meeting this week's goal adds it
+  const more = [...sess, s(day(2026, 12, 1)), s(day(2026, 12, 2))];
+  assert.deepEqual(L.weekStreak(more, 3, now), { weeks: 3, thisWeek: 3, goal: 3, met: true });
+  // a missed week breaks it
+  assert.equal(L.weekStreak(sess.filter((x) => x.startedAt > day(2026, 11, 22)), 3, day(2026, 12, 9)).weeks, 0);
+  assert.equal(L.weekStreak(sess, 4, now).weeks, 0, 'higher goal');
+  assert.equal(L.weekStreak([], undefined, now).goal, 3);
+});

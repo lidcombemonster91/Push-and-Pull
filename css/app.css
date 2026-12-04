@@ -359,3 +359,13 @@ nav button { min-height: 48px; padding: 4px 0; }
 .tnextset .val b { font-family: var(--num); font-size: 40px; font-weight: 800; line-height: 1.1; }
 .tnextset .stepper.small .val b { font-size: 30px; }
 .tfbtn { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; } .tfbtn .btn { height: 56px; font-size: 18px; }
+
+/* C. motivation: home rank card + finish cheer card (pp-v18) */
+.rank .rk-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.rank .streak { font-weight: 700; font-size: 14px; white-space: nowrap; }
+.rank .prog { margin: 10px 0 6px; }
+.rank .rk-sub { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cheer { gap: 4px; }
+.cheer .big-line { font-size: 20px; }
+.row.goal { flex-direction: column; align-items: stretch; gap: 8px; }
+.row.goal .chips { margin: 0; }

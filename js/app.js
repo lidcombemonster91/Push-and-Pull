@@ -9,7 +9,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v17'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v18'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,6 +35,33 @@ const fmtMD = (ts) => { const d = new Date(ts); return EN ? `${MONTHS_EN[d.getMo
 const fmtClock = (t) => new Date(t).toTimeString().slice(0, 5);
 const fmtVol = (v) => (v >= 10000 ? (v / 1000).toFixed(1) + 't' : Math.round(v) + 'kg');
 const range = (e) => `${e.repMin}~${e.repMax}`;
+const fmtTon = (kg) => { const t = kg / 1000; return (t >= 100 ? Math.round(t).toLocaleString('en-US') : String(+t.toFixed(1))) + 't'; };
+const rankLabel = (r) => `${r.icon} ${tr(r.theme)} Lv.${r.level} · ${tr(r.name)}`;
+const weekGoal = () => S.settings.weekGoal || 3;
+
+// Home: lifetime-volume rank + weekly streak (C. motivation)
+function motivationCard() {
+  const total = L.lifetimeVolume(S.sessions, S.settings.bodyweight);
+  const r = L.rankFor(total), st = L.weekStreak(S.sessions, weekGoal());
+  return `<section class="card rank">
+    <div class="rk-top"><b>${r.cur ? rankLabel(r.cur) : tr('🏁 첫 등급에 도전 중')}</b><span class="streak">${st.weeks ? tr('🔥 {w}주 연속', { w: st.weeks }) : tr('🔥 Streak 시작 전')}</span></div>
+    <div class="prog"><i style="width:${Math.round(r.pct * 100)}%"></i></div>
+    <div class="rk-sub mu small"><span>${r.next ? tr('누적 {t} · 다음: {n} {k}', { t: fmtTon(total), n: tr(r.next.name), k: fmtTon(r.next.kg) }) : tr('누적 {t} · 최고 등급 달성!', { t: fmtTon(total) })}</span><span>${tr('이번 주 {c}/{g}회', { c: st.thisWeek, g: st.goal })}</span></div>
+  </section>`;
+}
+
+// Finish summary: streak celebration + rank progress, comparing with/without this session
+function motivationSummary(sid) {
+  const without = S.sessions.filter((s) => s.id !== sid), bw = S.settings.bodyweight;
+  const st = L.weekStreak(S.sessions, weekGoal()), st0 = L.weekStreak(without, weekGoal());
+  const r = L.rankFor(L.lifetimeVolume(S.sessions, bw)), r0 = L.rankFor(L.lifetimeVolume(without, bw));
+  const streak = st.met && !st0.met ? `<b class="big-line">${tr('🔥 {w}주 연속 달성!', { w: st.weeks })}</b><p class="mu small">${tr('이번 주 목표 {g}회를 채웠어요', { g: st.goal })}</p>`
+    : st.met ? `<b>${tr('🔥 {w}주 연속', { w: st.weeks })}</b><p class="mu small">${tr('이번 주 {c}번째 운동이에요', { c: st.thisWeek })}</p>`
+    : `<b>${tr('이번 주 {c}/{g}회', { c: st.thisWeek, g: st.goal })}</b><p class="mu small">${tr('{n}회 더 하면 {w}주 연속', { n: st.goal - st.thisWeek, w: st.weeks + 1 })}</p>`;
+  const rank = r.index > r0.index ? `<b class="big-line">${tr('🎉 새 등급!')}</b><p>${rankLabel(r.cur)}</p>`
+    : r.next ? `<p class="mu small">${tr('다음 등급 {n}까지 {k}', { n: tr(r.next.name), k: fmtTon(r.toNext) })}</p>` : '';
+  return `<section class="card cheer center">${streak}${rank}</section>`;
+}
 
 function toast(msg, kind = '') {
   $toast.textContent = msg; $toast.className = 'show ' + kind;
@@ -309,7 +336,8 @@ function todayView() {
   const last = finished()[0];
   const d = new Date();
   return `<header class="top"><div><h1>${fmtMD(d)}</h1><p class="mu">${EN ? DAYS_LONG_EN[(d.getDay() + 6) % 7] : DAYS[(d.getDay() + 6) % 7] + '요일'}</p></div></header>
-  ${a ? `<section class="card resume"><div><b>${tr('진행 중인 운동')}</b><p class="mu">${esc(a.routineName)} · ${tr('{d}/{n}세트 · {c} 시작', { d: doneSets(a), n: totalSets(a), c: fmtClock(a.startedAt) })}</p></div><button class="btn primary" data-a="resume">${tr('이어하기')}</button></section>` : ''}
+  ${motivationCard()}
+  ${a ?`<section class="card resume"><div><b>${tr('진행 중인 운동')}</b><p class="mu">${esc(a.routineName)} · ${tr('{d}/{n}세트 · {c} 시작', { d: doneSets(a), n: totalSets(a), c: fmtClock(a.startedAt) })}</p></div><button class="btn primary" data-a="resume">${tr('이어하기')}</button></section>` : ''}
   ${L.recoveryAdvice(S.sessions).map((r) => `<div class="advice ${r.level}"><b>${r.level === 'rest' ? tr('휴식 제안') : tr('디로드 제안')}</b><p>${esc(advMsg(r))}</p></div>`).join('')}
   <section class="week">
     <div><span class="big">${week.length}</span><span class="mu">${tr('이번 주 운동')}</span></div>
@@ -595,6 +623,9 @@ function settingsView() {
     ${toggle('sound', tr('휴식 종료 알림음'))}<div class="row vol"><div><b>${tr('알람 크기')}</b><p class="mu small">${tr('바꾸면 바로 들려줘요 · 6 = 기본')}</p></div><input type="range" min="1" max="10" step="1" data-c="sVol" value="${S.settings.alarmVol ?? 6}" aria-label="${tr('알람 크기')}"><b class="volv" id="volv">${S.settings.alarmVol ?? 6}</b></div><button class="row" data-a="testAlarm"><div><b>${tr('알람 미리 듣기')}</b><p class="mu small">${tr('무음 스위치가 꺼져 있고 볼륨이 켜져 있어야 들려요')}</p></div>${icon('play')}</button>${toggle('vibrate', tr('휴식 종료 진동'), navigator.vibrate ? '' : tr('이 기기/브라우저는 진동을 지원하지 않습니다 (iPhone Safari 등)'))}${toggle('wakeLock', tr('운동 중 화면 켜짐 유지'), 'wakeLock' in navigator ? '' : tr('이 브라우저는 지원하지 않습니다'))}
     <div class="row"><div><b>${tr('워밍업 휴식(최대)')}</b></div><input class="mini" data-c="sWarm" inputmode="numeric" value="${st.warmupRest}"><span class="mu">${tr('초')}</span></div></div>
   <p class="mu small pad">${tr('웹앱 제한: 화면이 잠기거나 앱이 백그라운드에 있으면 소리·진동·알림이 울리지 않을 수 있습니다. 대신 앱으로 돌아오면 남은 시간이 정확히 복원되고, 종료된 경우 경과 시간이 표시됩니다.')}</p>
+  <h2>${tr('목표')}</h2>
+  <div class="list"><div class="row goal"><div><b>${tr('주간 목표')}</b><p class="mu small">${tr('한 주(월~일)에 이만큼 운동한 날이 있으면 Streak이 이어져요')}</p></div>
+    <div class="chips">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button class="chip ${weekGoal() === n ? 'on' : ''}" data-a="setGoal" data-id="${n}" aria-pressed="${weekGoal() === n}">${n}</button>`).join('')}</div></div></div>
   <h2>${tr('바벨 · 체중')}</h2>
   <div class="list"><div class="row"><div><b>${tr('바 무게')}</b></div><input class="mini" data-c="sBar" inputmode="decimal" value="${st.barWeight}"><span class="mu">kg</span></div>
     <div class="row"><div><b>${tr('보유 플레이트 (한쪽, kg)')}</b><p class="mu small">${tr('쉼표로 구분')}</p></div><input class="mid" data-c="sPlates" value="${st.plates.join(', ')}"></div>
@@ -690,6 +721,7 @@ const SHEETS = {
   summary(sh) {
     const s = S.sessions.find((x) => x.id === sh.sid); const t = L.sessionStats(s, S.settings.bodyweight);
     return `<h3>${tr('수고했어요')}</h3><section class="week"><div><span class="big">${t.sets}</span><span class="mu">${tr('완료 세트')}</span></div><div><span class="big">${fmtVol(t.volume)}</span><span class="mu">${tr('볼륨')}</span></div><div><span class="big">${t.prs}</span><span class="mu">${tr('신기록')}</span></div></section>
+    ${motivationSummary(s.id)}
     <p class="mu center">${Math.round(t.durationSec / 60)}${tr('분 · 기록이 저장되었습니다')}</p><button class="btn primary big" data-a="closeSheet">${tr('확인')}</button>`;
   },
   exlist() {
@@ -1012,6 +1044,7 @@ const A = {
     s.curEx = first; ui.setIdx = null; ui.inWorkout = true; ui.focusPanel = true; closeSheet(); save(); render();
     toast(tr('{n} {k}종목을 추가했어요', { n: r.name, k: items.length }));
   },
+  setGoal: (id) => { S.settings.weekGoal = clamp(Math.round(+id) || 3, 1, 7); save(); render(); },
   setLang: (id) => { if (id === getLang()) return; S.settings.lang = id; save(); location.reload(); },
   exportJson: () => download(exportJSON(), `push-and-pull-backup-${ymd(Date.now())}.json`, 'application/json'),
   exportCsv: () => { if (!finished().length) return toast(tr('내보낼 운동 기록이 없습니다'), 'bad'); download(L.toCSV(S.sessions, S.settings.bodyweight), `push-and-pull-${ymd(Date.now())}.csv`, 'text/csv;charset=utf-8'); },
