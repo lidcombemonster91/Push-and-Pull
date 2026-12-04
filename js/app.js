@@ -221,6 +221,8 @@ function suggestionFor(ex) {
 }
 
 const ladderOf = (ex) => (ex.snap.mode === 'perHand' && S.settings.dumbbells?.length ? S.settings.dumbbells : null);
+/** A library exercise's default plan: sets, rep range, RIR, rest. */
+const itemDefaults = (ex) => ({ sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest });
 const restFor = (ex, st) => R.restFor(ex, st, S.settings.warmupRest);
 function completeSet(ex, idx) {
   const st = ex.sets[idx], sess = active();
@@ -846,17 +848,17 @@ function pickerReturn(exId) {
   const s = active();
   if (p === 'session-add') {
     const ex = S.exercises[exId];
-    s.exercises.push(buildExercise(exId, { sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest }));
+    s.exercises.push(buildExercise(exId, itemDefaults(ex)));
     s.curEx = s.exercises.length - 1; ui.setIdx = null; closeSheet(); save(); render(); toast(tr('운동을 추가했습니다'));
   } else if (p === 'session-replace') replaceCurrent(exId);
   else if (p === 'start-replace') swapPlan(exId);
   else if (p === 'routine-add') {
     const r = S.routines[ui.routineId], ex = S.exercises[exId];
-    r.items.push({ id: uid(), exerciseId: exId, sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest }); r.updatedAt = Date.now();
+    r.items.push({ id: uid(), exerciseId: exId, ...itemDefaults(ex) }); r.updatedAt = Date.now();
     save(); closeSheet(); render();
   } else if (p === 'routine-replace') {
     const r = S.routines[ui.routineId], it = r.items[ui.itemIdx], ex = S.exercises[exId];
-    Object.assign(it, { exerciseId: exId, sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest }); r.updatedAt = Date.now();
+    Object.assign(it, { exerciseId: exId, ...itemDefaults(ex) }); r.updatedAt = Date.now();
     save(); closeSheet(); render();
   } else if (p === 'alt-add') {
     const parent = ui.parentEx; ui.pickCtx = ui.prevCtx || 'lib';
@@ -867,7 +869,7 @@ function pickerReturn(exId) {
 function replaceCurrent(newId) {
   const s = active(), i = s.curEx, old = s.exercises[i], ex = S.exercises[newId];
   if (!ex) return;
-  const fresh = buildExercise(newId, { sets: old.sets.filter((x) => x.type === 'work').length || ex.sets, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir, rest: ex.rest });
+  const fresh = buildExercise(newId, { ...itemDefaults(ex), sets: old.sets.filter((x) => x.type === 'work').length || ex.sets });
   if (old.sets.some((x) => x.done)) { old.link = false; s.exercises.splice(i + 1, 0, fresh); s.curEx = i + 1; fresh.replacedFrom = old.exerciseId; }
   else { s.exercises[i] = fresh; fresh.replacedFrom = old.exerciseId; }
   ui.setIdx = null; closeSheet(); save(); render(); toast(EN ? `Switched to ${nm(ex)}` : `${ex.ko}(으)로 변경`);
