@@ -25,7 +25,7 @@ let onError = () => {};
 export const setErrorHandler = (f) => (onError = f);
 
 function seed() {
-  S.meta = { ...(S.meta || {}), absV11: true, exV19: true }; // fresh installs already get the abs session
+  S.meta = { ...(S.meta || {}), absV11: true, exV19b: true }; // fresh installs already get the abs session and the pp-v19 exercises
   S.exercises = {};
   for (const e of DEFAULT_EXERCISES) S.exercises[e.id] = clone(e);
   S.routines = {}; S.routineOrder = [];
@@ -83,7 +83,10 @@ export function load() {
   save();
 }
 
-const NEW_V19 = ['barbell-bench-press', 'incline-barbell-press', 'overhead-press', 'close-grip-bench', 'conventional-deadlift', 'barbell-row', 'smith-squat', 'hip-abduction', 'cable-kickback', 'straight-arm-pulldown', 'cable-rear-delt-fly', 'preacher-curl', 'reverse-curl', 'wrist-curl', 'db-shrug'];
+const NEW_V19 = ['barbell-bench-press', 'incline-barbell-press', 'overhead-press', 'close-grip-bench', 'conventional-deadlift', 'barbell-row', 'smith-squat', 'hip-abduction', 'cable-kickback', 'straight-arm-pulldown', 'cable-rear-delt-fly', 'preacher-curl', 'reverse-curl', 'wrist-curl', 'db-shrug',
+  'front-squat', 'bulgarian-split-squat', 'back-extension', 'leg-press-calf-raise', 't-bar-row', 'low-to-high-cable-fly', 'dips', 'machine-lateral-raise', 'skull-crusher', 'incline-db-curl',
+  'machine-crunch', 'decline-crunch', 'captains-chair-knee-raise'];
+const ABS_ALTS = ['cable-crunch', 'hanging-leg-raise', 'ab-wheel-rollout', 'reverse-crunch'];
 // One-time additions for people who installed an earlier version (deleted items are not re-added later).
 function migrate() {
   S.meta ||= {};
@@ -94,9 +97,10 @@ function migrate() {
     S.meta.absV11 = true;
     save();
   }
-  if (!S.meta.exV19) { // pp-v19: 15 more built-in exercises
+  if (!S.meta.exV19b) { // pp-v19: 28 more built-in exercises; the 4 built-in abs exercises get their new alternatives added
     for (const id of NEW_V19) if (!S.exercises[id]) S.exercises[id] = clone(DEFAULT_EXERCISES.find((e) => e.id === id));
-    S.meta.exV19 = true;
+    for (const id of ABS_ALTS) { const x = S.exercises[id], d = DEFAULT_EXERCISES.find((e) => e.id === id); if (x && !x.custom) x.alts = [...new Set([...(x.alts || []), ...d.alts.filter((a) => S.exercises[a])])]; }
+    S.meta.exV19b = true;
     save();
   }
 }
