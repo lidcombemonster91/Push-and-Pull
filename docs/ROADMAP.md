@@ -85,4 +85,4 @@
   4. 기록 달력 `.cal`, 성장의 `.seg`·`.week`·차트 카드는 평평·둥글게만 맞춤(구조 변경 없음).
 - 방식: CSS 맨 끝 `D. APPLE POLISH` 층에 덧붙이고, HTML은 클래스 이름만 바꿈. 동작(JS 로직)은 바꾸지 않음.
 - 확인: 로컬 서버 + headless Edge 캡처(tabs: routines, history, progress, settings; 한국어·영어) → 사용자 PC 확인 → Codex 리뷰 → "배포해".
-- 진행(2026-12-04): 사용자 결정 = 탭 제목(Routines, History, Progress, Settings)은 영어 그대로. 큰 제목(.top.lg), 묶음 목록(.list.grp), 섹션 제목 20px(main.pg h2), 설정 입력칸·성장 표·드롭다운 정리 완료. 다음: 사용자 PC 확인 → Codex 리뷰 → 배포.
+- 진행(2026-12-04): 사용자 결정 = 탭 제목(Routines, History, Progress, Settings)은 영어 그대로. 큰 제목(.top.lg), 묶음 목록(.list.grp), 섹션 제목 20px(main.pg h2), 설정 입력칸·성장 표·드롭다운 정리 완료. 사용자 PC 확인 완료. Codex 리뷰 REV-D2-001~005 반영(긴 운동 이름이 루틴 편집 버튼을 밀어내던 문제, 320px에서 주간 목표 칩 잘림 → 그리드, 성장 드롭다운·알람 슬라이더 포커스 표시, 빈 입력칸 안내 글자 대비). Codex가 Node로 돌린 테스트: 로직 25·E2E 89·견고성 68·영어 16·업데이트 7 통과. 다음: 배포.

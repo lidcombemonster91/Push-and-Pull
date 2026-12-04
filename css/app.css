@@ -540,3 +540,13 @@ main.pg > .tbl th { padding-top: 10px; } main.pg > .tbl td { border-top: .5px so
 /* number field + unit sit together at the right edge (space-between pushed the unit away) */
 .list.grp > .row > input.mini { margin-left: auto; }
 main.pg select { border: 0; box-shadow: none; background-color: var(--s1); border-radius: var(--r-card); }
+/* Codex review REV-D2-001..005 */
+/* 001: a long exercise name wraps instead of pushing the up/down/delete buttons out of the clipped block */
+.row.item .grow { min-width: 0; overflow-wrap: anywhere; } .row.item .mv { flex: none; }
+/* 002: weekly-goal chips wrap on narrow phones (320px) instead of the 7 being clipped */
+.row.goal .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(38px, 1fr)); }
+/* 003/004: the grouped look removed the select border, and range never had a focus mark */
+main.pg select:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); }
+.row.vol input[type=range]:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 6px; }
+/* 005: placeholder readable on the lighter field fill (4.5:1) */
+.list.grp input::placeholder { color: var(--mu); opacity: 1; }
