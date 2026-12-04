@@ -131,6 +131,7 @@ export function importJSON(text) {
   try { localStorage.setItem(KEY + ':before-restore', JSON.stringify(S)); } catch (_) {}
   adopt(clone(o.data));
   if (!Object.keys(S.exercises).length) restoreDefaults();
+  migrate(); // an older backup gets the same one-time additions now, not only after the next app start
   return save() ? null : '저장 공간이 부족해 복원에 실패했습니다.';
 }
 
