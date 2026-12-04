@@ -1,5 +1,6 @@
 import { S, uid, load, save, status, setErrorHandler, timer, exportJSON, importJSON, resetAll, restoreDefaults } from './store.js';
 import * as L from './logic.js';
+import * as R from './session.js';
 import { MUSCLES, EQUIPMENT } from './data.js';
 import { icon } from './icons.js';
 import { tr, tx, getLang, MONTHS_EN, guideText } from './i18n.js';
@@ -159,26 +160,11 @@ function advMsg(a) {
 }
 
 // ================= session engine =================
-function snapOf(ex, cfg) {
-  return { name: ex.name, ko: ex.ko, mode: ex.mode, primary: [...ex.primary], secondary: [...(ex.secondary || [])], repMin: cfg.repMin, repMax: cfg.repMax, rir: cfg.rir, rest: cfg.rest, inc: ex.inc, rule: ex.rule || 'strict' };
-}
 const lastHist = (exerciseId, mode) => L.history(S.sessions, exerciseId, mode, S.activeId);
 const lastRec = (exerciseId, mode) => L.historyWithSession(S.sessions, exerciseId, mode, S.activeId)[0]; // { ex, sess } or undefined
 
-function newSet(type, weight, reps, rir) { return { id: uid(), type, weight, reps, rir, done: false, def: weight }; }
-function buildExercise(exerciseId, cfg) {
-  const ex = S.exercises[exerciseId];
-  const snap = snapOf(ex, cfg);
-  const h = lastHist(exerciseId, ex.mode)[0];
-  const pw = h ? L.doneWork(h) : [];
-  const sets = [];
-  for (let i = 0; i < cfg.sets; i++) {
-    const p = pw.length ? pw[Math.min(i, pw.length - 1)] : null;
-    // First time: weight stays empty (never invent a weight). Reps default to previous reps / range floor.
-    sets.push(newSet('work', p ? p.weight : null, p ? p.reps : cfg.repMin, cfg.rir));
-  }
-  return { id: uid(), exerciseId, snap, skipped: false, formBreak: false, note: '', sets };
-}
+const newSet = (type, weight, reps, rir) => R.newSet(uid(), type, weight, reps, rir);
+const buildExercise = (exerciseId, cfg) => R.buildExercise(S.exercises[exerciseId], exerciseId, cfg, lastHist(exerciseId, S.exercises[exerciseId].mode)[0], uid);
 
 function startSession(routineId, o) {
   if (active()) { ui.inWorkout = true; ui.sheet = null; ui.startDraft = null; ui.pickCtx = null; return render(); } // started in another tab (REV-B-002)
@@ -235,43 +221,21 @@ function suggestionFor(ex) {
 }
 
 const ladderOf = (ex) => (ex.snap.mode === 'perHand' && S.settings.dumbbells?.length ? S.settings.dumbbells : null);
-const restFor = (ex, st) => (Number.isFinite(st.rest) ? st.rest : st.type === 'warmup' ? Math.min(ex.snap.rest, S.settings.warmupRest) : ex.snap.rest);
+const restFor = (ex, st) => R.restFor(ex, st, S.settings.warmupRest);
 function completeSet(ex, idx) {
   const st = ex.sets[idx], sess = active();
-  const bw = ex.snap.mode === 'bodyweight';
-  if (!(st.reps > 0)) return toast(tr('반복수를 입력하세요'), 'bad');
-  if (!bw && !(st.weight > 0)) return toast(tr('중량을 입력하세요'), 'bad');
-  if (bw && st.weight == null) st.weight = 0;
-  st.done = true; st.doneAt = Date.now(); st.pr = false;
-  if (st.type === 'work') {
-    const b = L.bestBefore(S.sessions, ex.exerciseId, ex.snap.mode, sess.id);
-    let maxW = b.maxW, best1 = b.best1;
-    for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId) for (const s of o.sets) if (s !== st && s.done && s.type === 'work') { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, L.e1rm(s.weight, s.reps)); }
-    if (b.any && st.weight > 0 && (st.weight > maxW || L.e1rm(st.weight, st.reps) > best1)) { st.pr = true; toast(tr('개인 최고 기록 달성!'), 'pr'); buzz([40, 60, 40]); }
-  }
-  // Later work sets follow the weight you JUST did (20 → 25 → next starts at 25),
-  // except a set whose weight you already set by hand before reaching it.
-  if (st.type === 'work' && st.weight > 0) {
-    for (let j = idx + 1; j < ex.sets.length; j++) {
-      const n = ex.sets[j];
-      if (!n.done && n.type === 'work' && !n.touched) n.weight = st.weight;
-    }
-  }
-  const rest = restFor(ex, st);
-  // Superset: no rest between the two linked exercises; rest only after the second one.
+  const bad = R.setInvalid(ex, st);
+  if (bad) return toast(bad === 'reps' ? tr('반복수를 입력하세요') : tr('중량을 입력하세요'), 'bad');
+  if (ex.snap.mode === 'bodyweight' && st.weight == null) st.weight = 0;
+  st.done = true; st.doneAt = Date.now();
+  st.pr = R.isPR(S.sessions, sess, ex, st);
+  if (st.pr) { toast(tr('개인 최고 기록 달성!'), 'pr'); buzz([40, 60, 40]); }
+  R.carryWeight(ex, idx);
   const sess2 = active(), i = sess2.exercises.indexOf(ex);
-  const first = !!ex.link, pIdx = first ? i + 1 : sess2.exercises[i - 1]?.link ? i - 1 : -1;
-  const partner = sess2.exercises[pIdx];
-  const pending = partner && !partner.skipped && partner.sets.some((x) => x.done === false);
-  if (first && pending) { sess2.curEx = pIdx; toast(tr('슈퍼세트 · 바로 다음 운동으로')); }
-  else {
-    timer.start(rest, nm(ex.snap), false);
-    if (pending) sess2.curEx = pIdx;
-    else if (!ex.sets.some((x) => !x.done)) { // last set of this exercise: go to the first exercise that still has sets left
-      const n = sess2.exercises.findIndex((e) => e !== ex && !e.skipped && e.sets.some((x) => !x.done));
-      if (n >= 0) sess2.curEx = n;
-    }
-  }
+  const go = R.afterSet(sess2, ex);
+  if (go.rest) timer.start(restFor(ex, st), nm(ex.snap), false);
+  if (go.next >= 0) sess2.curEx = go.next;
+  if (go.superset) toast(tr('슈퍼세트 · 바로 다음 운동으로'));
   // full-screen timer: close it when the workout moves to another exercise (or this one is finished)
   if (ui.sheet?.type === 'timer' && (sess2.curEx !== i || selectedSet(ex) < 0)) ui.sheet = null;
   ui.setIdx = null; ui.focusPanel = true;
@@ -280,10 +244,7 @@ function completeSet(ex, idx) {
 
 function finishSession(post) {
   const sess = active(); if (!sess) return null;
-  for (const ex of sess.exercises) {
-    ex.sets = ex.sets.filter((s) => s.done);
-    if (!ex.sets.length) ex.skipped = true;
-  }
+  R.closeOut(sess);
   const before = JSON.stringify(sess), prevId = S.activeId, prevTimer = S.timer;
   sess.status = 'done'; sess.endedAt = Date.now(); sess.post = post;
   S.activeId = null; S.timer = null;

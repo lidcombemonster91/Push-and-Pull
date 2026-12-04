@@ -1,6 +1,6 @@
 // Offline-first app shell. Bump VERSION when shipping changes so clients refresh the cache.
 const VERSION = 'pp-v23'; // keep in sync with BUILD in js/app.js
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/apple.css', 'css/iron.css', 'css/light.css', 'css/pink.css', 'js/app.js', 'js/store.js', 'js/logic.js', 'js/data.js', 'js/icons.js', 'js/i18n.js', 'js/i18n-en.js', 'fonts/barlow-condensed-700.woff2', 'fonts/barlow-condensed-800.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/apple.css', 'css/iron.css', 'css/light.css', 'css/pink.css', 'js/app.js', 'js/store.js', 'js/logic.js', 'js/session.js', 'js/data.js', 'js/icons.js', 'js/i18n.js', 'js/i18n-en.js', 'fonts/barlow-condensed-700.woff2', 'fonts/barlow-condensed-800.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

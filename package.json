@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/logic.test.mjs",
+    "test": "node --test tests/logic.test.mjs tests/session.test.mjs",
     "serve": "node tests/serve.mjs",
     "e2e": "node tests/e2e.mjs",
     "robust": "node tests/robustness.mjs",
