@@ -8,8 +8,9 @@
     "serve": "node tests/serve.mjs",
     "e2e": "node tests/e2e.mjs",
     "robust": "node tests/robustness.mjs",
-    "verify": "npm test && node tests/e2e.mjs && node tests/robustness.mjs && node tests/i18n.mjs && node tests/update.mjs",
+    "verify": "npm test && node tests/e2e.mjs && node tests/robustness.mjs && node tests/i18n.mjs && node tests/history.mjs && node tests/update.mjs",
     "i18n": "node tests/i18n.mjs",
+    "history": "node tests/history.mjs",
     "update": "node tests/update.mjs"
   }
 }
