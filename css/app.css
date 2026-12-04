@@ -520,3 +520,23 @@ button.card.rank:focus-visible { outline-offset: -3px; }
 .list.grp > .row.lad.cur { background: rgba(255, 138, 61, .14); box-shadow: inset 3px 0 0 var(--amber); }
 .row.lad.cur .tag, .row.lad.next .tag { color: var(--amber); font-weight: 700; }
 .row.lad .ok { color: var(--amber); font-weight: 800; }
+/* ---------- D③-2 (pp-v22): Routines / History / Progress / Settings match Home ----------
+   main.pg = every non-workout screen. Tab titles stay English (user's choice). */
+.top.lg { margin: 4px 0 10px; min-height: 44px; }
+.top.lg h1 { font-family: var(--font); font-weight: 800; font-size: 34px; letter-spacing: -.02em; line-height: 1.1; }
+.top.lg .btn.small { border-radius: 99px; padding: 0 14px; }
+main.pg h2 { color: var(--tx); font-size: 20px; font-weight: 750; letter-spacing: -.02em; margin: 22px 2px 8px; }
+main.pg .top.lg + h2 { margin-top: 8px; }
+/* grouped rows: same padding as Home; keep the amber PR badge (grouped tags are plain text otherwise) */
+main.pg .list.grp > .row { padding: 12px 16px; }
+main.pg .list.grp > .row.item { padding: 4px 4px 4px 16px; }
+main.pg .list.grp .row .tag.pr { background: var(--amber); color: #1a1100; padding: 1px 7px; font-size: 11px; font-weight: 700; }
+/* inputs inside a grouped block: lighter fill so they still read as fields on the block colour */
+.list.grp input.mini, .list.grp input.mid { background: var(--s2); border: 0; box-shadow: none; min-height: 40px; padding: 8px 12px; border-radius: 10px; }
+.list.grp input.mini:focus, .list.grp input.mid:focus { box-shadow: inset 0 0 0 2px var(--amber); }
+/* Progress table: one rounded block like the lists */
+main.pg > .tbl { background: var(--s1); border-radius: var(--r-card); border-collapse: separate; border-spacing: 0; overflow: hidden; padding: 4px 8px; }
+main.pg > .tbl th { padding-top: 10px; } main.pg > .tbl td { border-top: .5px solid var(--sep); }
+/* number field + unit sit together at the right edge (space-between pushed the unit away) */
+.list.grp > .row > input.mini { margin-left: auto; }
+main.pg select { border: 0; box-shadow: none; background-color: var(--s1); border-radius: var(--r-card); }

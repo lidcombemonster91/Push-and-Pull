@@ -85,3 +85,4 @@
   4. 기록 달력 `.cal`, 성장의 `.seg`·`.week`·차트 카드는 평평·둥글게만 맞춤(구조 변경 없음).
 - 방식: CSS 맨 끝 `D. APPLE POLISH` 층에 덧붙이고, HTML은 클래스 이름만 바꿈. 동작(JS 로직)은 바꾸지 않음.
 - 확인: 로컬 서버 + headless Edge 캡처(tabs: routines, history, progress, settings; 한국어·영어) → 사용자 PC 확인 → Codex 리뷰 → "배포해".
+- 진행(2026-12-04): 사용자 결정 = 탭 제목(Routines, History, Progress, Settings)은 영어 그대로. 큰 제목(.top.lg), 묶음 목록(.list.grp), 섹션 제목 20px(main.pg h2), 설정 입력칸·성장 표·드롭다운 정리 완료. 다음: 사용자 PC 확인 → Codex 리뷰 → 배포.
