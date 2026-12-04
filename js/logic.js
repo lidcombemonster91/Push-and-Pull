@@ -244,13 +244,14 @@ export function validateBackup(o) {
 
 // ---------- Motivation: lifetime-volume rank + weekly streak ----------
 // Rank ladder: 4 themes x 5 levels, kg thresholds (approximate real-world weights). Names are Korean keys for tr().
+// A level may carry its own icon as a 3rd item; otherwise it uses the theme icon (F: only animals have per-level icons).
 export const RANK_THEMES = [
-  { name: '동물', icon: '🐘', levels: [['코뿔소', 2300], ['코끼리', 6000], ['티라노사우루스', 9000], ['향유고래', 40000], ['대왕고래', 150000]] },
+  { name: '동물', icon: '🐘', levels: [['코뿔소', 2300, '🦏'], ['코끼리', 6000, '🐘'], ['티라노사우루스', 9000, '🦖'], ['향유고래', 40000, '🐋'], ['대왕고래', 150000, '🐳']] },
   { name: '하늘', icon: '✈️', levels: [['힌덴부르크 비행선', 215000], ['보잉 787', 250000], ['보잉 747', 400000], ['에어버스 A380', 575000], ['안토노프 An-225', 640000]] },
   { name: '우주', icon: '🚀', levels: [['팰컨 헤비', 1420000], ['우주왕복선', 2030000], ['SLS 로켓', 2600000], ['새턴 V', 2900000], ['스타십', 5000000]] },
   { name: '건물', icon: '🏛️', levels: [['에펠탑', 7300000], ['피사의 사탑', 14500000], ['시드니 오페라하우스', 161000000], ['엠파이어 스테이트 빌딩', 365000000], ['부르즈 할리파', 500000000]] },
 ];
-export const RANKS = RANK_THEMES.flatMap((t, ti) => t.levels.map(([name, kg], li) => ({ name, kg, theme: t.name, icon: t.icon, ti, level: li + 1 })));
+export const RANKS = RANK_THEMES.flatMap((t, ti) => t.levels.map(([name, kg, icon], li) => ({ name, kg, theme: t.name, icon: icon || t.icon, ti, level: li + 1 })));
 
 /** Sum of work-set volume over all finished sessions (kg). */
 export function lifetimeVolume(sessions, bodyweight = 0) {

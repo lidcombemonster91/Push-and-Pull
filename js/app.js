@@ -9,7 +9,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v20'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v21'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,13 +46,31 @@ function motivationCard() {
   const total = L.lifetimeVolume(S.sessions, S.settings.bodyweight);
   const r = L.rankFor(total), st = L.weekStreak(S.sessions, weekGoal());
   // D (pp-v20): rank emoji in a round badge, rank name big, "theme Lv.n" small under it
-  return `<section class="card rank">
-    <div class="rk-top"><span class="rk-ic" aria-hidden="true">${r.cur ? r.cur.icon : '🏁'}</span>
-      <div class="rk-name"><b>${r.cur ? tr(r.cur.name) : tr('첫 등급에 도전 중')}</b>${r.cur ? `<span class="mu small">${tr(r.cur.theme)} Lv.${r.cur.level}</span>` : ''}</div>
-      <span class="streak">${st.weeks ? tr('🔥 {w}주 연속', { w: st.weeks }) : tr('🔥 Streak 시작 전')}</span></div>
-    <div class="prog"><i style="width:${Math.floor(r.pct * 100)}%"></i></div>
-    <div class="rk-sub mu small"><span>${r.next ? tr('누적 {t} · 다음: {n} {k}', { t: fmtTon(total), n: tr(r.next.name), k: fmtTon(r.next.kg) }) : tr('누적 {t} · 최고 등급 달성!', { t: fmtTon(total) })}</span><span>${tr('이번 주 {c}/{g}일', { c: st.thisWeek, g: st.goal })}</span></div>
-  </section>`;
+  // F: the whole card is a button that opens the level ladder (spans only: a button may not hold divs)
+  return `<button class="card rank" data-a="openRanks">
+    <span class="rk-top"><span class="rk-ic" aria-hidden="true">${r.cur ? r.cur.icon : '🏁'}</span>
+      <span class="rk-name"><b>${r.cur ? tr(r.cur.name) : tr('첫 등급에 도전 중')}</b>${r.cur ? `<span class="mu small">${tr(r.cur.theme)} Lv.${r.cur.level}</span>` : ''}</span>
+      <span class="streak">${st.weeks ? tr('🔥 {w}주 연속', { w: st.weeks }) : tr('🔥 Streak 시작 전')}</span></span>
+    <span class="prog"><i style="width:${Math.floor(r.pct * 100)}%"></i></span>
+    <span class="rk-sub mu small"><span>${r.next ? tr('누적 {t} · 다음: {n} {k}', { t: fmtTon(total), n: tr(r.next.name), k: fmtTon(r.next.kg) }) : tr('누적 {t} · 최고 등급 달성!', { t: fmtTon(total) })}</span><span>${tr('이번 주 {c}/{g}일', { c: st.thisWeek, g: st.goal })}</span></span>
+  </button>`;
+}
+
+// F: level ladder sheet — all 20 ranks grouped by theme; reached ones ticked, the current one highlighted,
+// the next one shows what is left. Thresholds are the same RANKS the home card uses.
+function ranksHTML() {
+  const total = L.lifetimeVolume(S.sessions, S.settings.bodyweight), r = L.rankFor(total);
+  const row = (k, i) => {
+    const st = i < r.index ? 'done' : i === r.index ? 'cur' : i === r.index + 1 ? 'next' : '';
+    const right = st === 'cur' ? `<span class="tag">${tr('지금')}</span>`
+      : st === 'next' ? `<span class="tag">${tr('{k} 남음', { k: fmtLeft(r.toNext) })}</span>`
+      : st === 'done' ? `<span class="ok" aria-label="${tr('달성')}">✓</span>` : '';
+    return `<div class="row lad ${st}"><span class="rk-ic" aria-hidden="true">${k.icon}</span><div class="grow"><b>${tr(k.name)}</b><p class="mu small">Lv.${k.level} · ${fmtTon(k.kg)}</p></div>${right}</div>`;
+  };
+  return `<h3>${tr('등급 사다리')}</h3>
+    <p class="mu small">${tr('완료한 운동의 작업 세트 무게 × 횟수를 모두 더한 값으로 등급이 올라가요. 기준 무게는 실제 무게의 대략값이에요.')}</p>
+    <p class="lad-total">${tr('지금까지 {t}', { t: fmtTon(total) })}</p>
+    ${L.RANK_THEMES.map((t, ti) => `<h2>${t.icon} ${tr(t.name)}</h2><div class="list grp">${L.RANKS.map((k, i) => (k.ti === ti ? row(k, i) : '')).join('')}</div>`).join('')}`;
 }
 
 // Finish summary: streak celebration + rank progress, comparing with/without this session.
@@ -702,6 +720,7 @@ const chips = (name, n, cur, labels) => `<div class="chips">${Array.from({ lengt
 
 const SHEETS = {
   timer: () => timerFullHTML(),
+  ranks: () => ranksHTML(),
   start(sh) {
     // only exercises that still exist (another tab may have restored a backup, REV-B-003): rows, counts and the start all use this
     const r = S.routines[sh.rid], on = sh.plan.filter((p) => !p.skipped && S.exercises[p.exerciseId]);
@@ -970,6 +989,10 @@ const A = {
   openPlate: () => { ui.sheet = { type: 'plate' }; renderSheet(); },
   openTimer: () => { if (!timerOpenable()) return; ui.sheet = { type: 'timer' }; render(); },
   timerInfo: () => { ui.sheet = { type: 'info' }; renderSheet(); },
+  openRanks: () => { ui.sheet = { type: 'ranks' }; renderSheet();
+    // open with the current rank (or the first goal) in the middle; scroll only the sheet, never the page behind
+    const box = $sheet.querySelector('.sheetbox'), el = box?.querySelector('.lad.cur, .lad.next');
+    if (el) box.scrollTop = el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2; },
   openPain: () => { sheetState.pp = null; sheetState.pl = 2; sheetState.note = ''; ui.sheet = { type: 'pain' }; renderSheet(); },
   pickPart: (id) => { keepPainNote(); sheetState.pp = id; renderSheet(); }, pickLvl: (id) => { keepPainNote(); sheetState.pl = +id; renderSheet(); },
   addPain: () => { if (!sheetState.pp) return toast(tr('부위를 선택하세요'), 'bad'); active().pain.push({ part: sheetState.pp, level: sheetState.pl, note: document.getElementById('painNote').value.trim(), at: Date.now() }); sheetState.pp = null; sheetState.note = ''; save(); renderSheet(); render(); },

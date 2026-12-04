@@ -207,6 +207,12 @@ test('rank ladder: ascending, 4 themes x 5 levels, rankFor boundaries', () => {
   const top = L.rankFor(1e12); assert.equal(top.cur.name, '부르즈 할리파'); assert.equal(top.next, null); assert.equal(top.pct, 1);
 });
 
+test('rank icons: each animal has its own, other themes share the theme icon', () => {
+  assert.deepEqual(L.RANKS.filter((r) => r.theme === '동물').map((r) => r.icon), ['🦏', '🐘', '🦖', '🐋', '🐳']);
+  assert.equal(L.rankFor(9000).cur.icon, '🦖');
+  for (const r of L.RANKS) if (r.theme !== '동물') assert.equal(r.icon, L.RANK_THEMES[r.ti].icon);
+});
+
 test('lifetimeVolume counts finished sessions only', () => {
   const done = mkSess('a', 1, 'e', [mkSet(100, 10)]);
   const act = { ...mkSess('b', 2, 'e', [mkSet(100, 10)]), status: 'active' };

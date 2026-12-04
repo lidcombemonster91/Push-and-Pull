@@ -506,3 +506,16 @@ nav button.on, nav button.on .ic { color: var(--amber); }
 .tnextset .step { width: 52px; height: 52px; border-radius: 50%; justify-self: center; }
 .tnextset .stepper { grid-template-columns: 52px 1fr 52px; }
 .tfull .btn.big { margin-bottom: 6px; }
+/* F (pp-v21): the rank card is a button that opens the level ladder */
+button.card.rank { display: block; width: 100%; text-align: left; }
+.rank .prog { display: block; }
+button.card.rank:active { transform: scale(.98); }
+button.card.rank:focus-visible { outline-offset: -3px; }
+/* level ladder sheet */
+.lad-total { font-family: var(--num); font-size: 24px; font-weight: 800; margin: 10px 0 2px; }
+.row.lad { min-height: 56px; }
+.row.lad .rk-ic { width: 38px; height: 38px; font-size: 20px; }
+.row.lad:not(.done):not(.cur):not(.next) { opacity: .55; }
+.list.grp > .row.lad.cur { background: rgba(255, 138, 61, .14); box-shadow: inset 3px 0 0 var(--amber); }
+.row.lad.cur .tag, .row.lad.next .tag { color: var(--amber); font-weight: 700; }
+.row.lad .ok { color: var(--amber); font-weight: 800; }
