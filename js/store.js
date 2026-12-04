@@ -25,7 +25,7 @@ let onError = () => {};
 export const setErrorHandler = (f) => (onError = f);
 
 function seed() {
-  S.meta = { ...(S.meta || {}), absV11: true }; // fresh installs already get the abs session
+  S.meta = { ...(S.meta || {}), absV11: true, exV19: true }; // fresh installs already get the abs session
   S.exercises = {};
   for (const e of DEFAULT_EXERCISES) S.exercises[e.id] = clone(e);
   S.routines = {}; S.routineOrder = [];
@@ -83,6 +83,7 @@ export function load() {
   save();
 }
 
+const NEW_V19 = ['barbell-bench-press', 'incline-barbell-press', 'overhead-press', 'close-grip-bench', 'conventional-deadlift', 'barbell-row', 'smith-squat', 'hip-abduction', 'cable-kickback', 'straight-arm-pulldown', 'cable-rear-delt-fly', 'preacher-curl', 'reverse-curl', 'wrist-curl', 'db-shrug'];
 // One-time additions for people who installed an earlier version (deleted items are not re-added later).
 function migrate() {
   S.meta ||= {};
@@ -91,6 +92,11 @@ function migrate() {
     const r = DEFAULT_ROUTINES.find((x) => x.id === 'r-abs');
     if (r && !S.routines[r.id]) { S.routines[r.id] = { id: r.id, name: r.name, desc: r.desc, builtin: true, addon: true, updatedAt: Date.now(), items: r.items.map((i) => ({ id: uid(), ...i })) }; S.routineOrder.push(r.id); }
     S.meta.absV11 = true;
+    save();
+  }
+  if (!S.meta.exV19) { // pp-v19: 15 more built-in exercises
+    for (const id of NEW_V19) if (!S.exercises[id]) S.exercises[id] = clone(DEFAULT_EXERCISES.find((e) => e.id === id));
+    S.meta.exV19 = true;
     save();
   }
 }
