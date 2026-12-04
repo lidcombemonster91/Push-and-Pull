@@ -2,12 +2,13 @@
    LIGHT THEME — iOS light colours on top of apple.css (both are on when
    "라이트" is chosen). The variables do most of the work; the rules below
    replace the colours app.css / apple.css write out for a dark background.
-   Text colours are picked for 4.5:1 on white and on --bg.
+   Text colours are picked for 4.5:1 on white, on --bg and on --s2 (the
+   selected set row; REV-D4-005: --dim ≈ 5.2:1, --amber ≈ 4.8:1 there).
    ===================================================================== */
 :root {
   --bg: #f2f2f7; --s1: #ffffff; --s2: #e5e5ea; --s3: #d1d1d6; --line: #c6c6c8;
-  --tx: #1c1c1e; --mu: #636366; --dim: #6e6e73;
-  --amber: #c2410c; --ok: #0a7f5f; --bad: #d70015;
+  --tx: #1c1c1e; --mu: #636366; --dim: #5e5e63;
+  --amber: #b23a0a; --ok: #0a7f5f; --bad: #d70015;
   --sep: rgba(60, 60, 67, .18);
   --bevel: 0 0 0 transparent; --knurl: none; --steel: var(--tx); --steel-press: #3a3a3c;
 }

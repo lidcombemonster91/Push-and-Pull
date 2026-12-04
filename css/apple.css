@@ -98,4 +98,3 @@ nav button.on, nav button.on .ic { color: var(--amber); }
 .tfull .btn.big { margin-bottom: 6px; }
 .top.lg .btn.small { border-radius: 99px; padding: 0 14px; }
 main.pg select { border: 0; box-shadow: none; background-color: var(--s1); border-radius: var(--r-card); }
-main.pg select:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); }

@@ -14,22 +14,20 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/apple.css" id="th-apple">
-<link rel="stylesheet" href="css/iron.css" id="th-iron" media="not all">
-<link rel="stylesheet" href="css/light.css" id="th-light" media="not all">
-<link rel="stylesheet" href="css/pink.css" id="th-pink" media="not all">
 <script>
 // Theme before the first paint, so a saved theme never flashes the default.
+// The theme <link>s are written by the parser (document.write), so the ones that are on block the first paint
+// like a normal stylesheet; switching media on an existing link from script does not (REV-D4-001).
 // Same rule as applyTheme() in js/app.js, which keeps it in step after that.
 (function () {
   var t = 'apple';
   try { t = JSON.parse(localStorage.getItem('pp:v1')).settings.theme; } catch (e) {}
   if (t !== 'iron' && t !== 'light' && t !== 'pink') t = 'apple';
   var lit = t === 'light' || t === 'pink';
-  document.getElementById('th-apple').media = t === 'iron' ? 'not all' : 'all';
-  document.getElementById('th-iron').media = t === 'iron' ? 'all' : 'not all';
-  document.getElementById('th-light').media = lit ? 'all' : 'not all';
-  document.getElementById('th-pink').media = t === 'pink' ? 'all' : 'not all';
+  var on = { apple: t !== 'iron', iron: t === 'iron', light: lit, pink: t === 'pink' };
+  var html = '';
+  for (var k in on) html += '<link rel="stylesheet" href="css/' + k + '.css" id="th-' + k + '" media="' + (on[k] ? 'all' : 'not all') + '">';
+  document.write(html);
   document.documentElement.setAttribute('data-theme', t);
   if (lit) {
     document.querySelector('meta[name="theme-color"]').content = t === 'pink' ? '#fff0f6' : '#f2f2f7';

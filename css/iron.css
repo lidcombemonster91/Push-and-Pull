@@ -16,3 +16,11 @@
 /* stamped large titles */
 .home .top h1, .top.lg h1 { font-size: 38px; letter-spacing: .01em; }
 main.pg h2 { font-size: 19px; }
+
+/* exercise strip: the superset link is its own bar (::after), so it no longer replaces the
+   part/full progress mark or the selected bevel (REV-D4-004) */
+.strip .chip.lnk { box-shadow: var(--bevel); }
+.strip .chip.lnk.on { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), inset 0 -1px 0 rgba(0, 0, 0, .25); }
+.strip .chip.lnk.part { box-shadow: inset 0 -3px 0 var(--amber); }
+.strip .chip.lnk.full { box-shadow: inset 0 -3px 0 var(--ok); }
+.strip .chip.lnk::after { content: ""; position: absolute; right: -5px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--amber); }
