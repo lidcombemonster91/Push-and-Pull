@@ -424,6 +424,8 @@ nav button.on, nav button.on .ic { color: var(--amber); }
 .list.grp > .row.routine.addon { border-style: none; }
 .list.grp .row .tag { background: transparent; padding: 0; color: var(--mu); font-size: 13px; }
 .list.grp .row.next .tag { color: var(--amber); font-weight: 700; }
+/* grouped blocks clip overflow, so draw the keyboard focus ring inside the row (REV-D-003) */
+.list.grp > .row:focus-visible, .sets .srow:focus-visible { outline-offset: -3px; border-radius: inherit; }
 
 /* ---------- Home ---------- */
 .home .top { margin: 4px 0 10px; }
@@ -457,9 +459,16 @@ nav button.on, nav button.on .ic { color: var(--amber); }
 .prog { height: 4px; }
 .strip .chip { border-radius: 50%; min-width: 36px; width: 36px; height: 36px; background: var(--s2); }
 .strip .chip.lst { border-radius: 50%; }
+/* exercise strip states (REV-D-001/002): progress = ring or tint, selected = light fill that keeps a
+   progress ring, superset link = its own amber bar so no state rule can hide it */
+.strip .chip.lnk { box-shadow: none; }
+.strip .chip.lnk::after { content: ""; position: absolute; right: -5px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--amber); }
 .strip .chip.part { box-shadow: inset 0 0 0 2px var(--amber); }
 .strip .chip.full { box-shadow: none; background: rgba(79, 199, 166, .18); color: var(--ok); }
-.strip .chip.on { box-shadow: none; background: var(--tx); color: #101316; }
+.strip .chip.on { background: var(--tx); color: #101316; }
+.strip .chip.on:not(.part):not(.full) { box-shadow: none; }
+.strip .chip.on.part { box-shadow: inset 0 0 0 3px var(--amber); }
+.strip .chip.on.full { box-shadow: inset 0 0 0 3px var(--ok); }
 .exhead h2 { font-size: 24px; letter-spacing: -.02em; }
 .panel { background: var(--s1); border-radius: 20px; padding: 14px; }
 /* +/- become round buttons */
