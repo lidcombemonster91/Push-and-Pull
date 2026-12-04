@@ -1,0 +1,64 @@
+/* =====================================================================
+   LIGHT THEME — iOS light colours on top of apple.css (both are on when
+   "라이트" is chosen). The variables do most of the work; the rules below
+   replace the colours app.css / apple.css write out for a dark background.
+   Text colours are picked for 4.5:1 on white and on --bg.
+   ===================================================================== */
+:root {
+  --bg: #f2f2f7; --s1: #ffffff; --s2: #e5e5ea; --s3: #d1d1d6; --line: #c6c6c8;
+  --tx: #1c1c1e; --mu: #636366; --dim: #6e6e73;
+  --amber: #c2410c; --ok: #0a7f5f; --bad: #d70015;
+  --sep: rgba(60, 60, 67, .18);
+  --bevel: 0 0 0 transparent; --knurl: none; --steel: var(--tx); --steel-press: #3a3a3c;
+}
+
+/* the iPhone status bar (clock, battery) is always white in the home-screen app
+   (black-translucent), so keep a dark strip behind it */
+@media (display-mode: standalone) {
+  body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-t); background: #1c1c1e; z-index: 60; pointer-events: none; }
+}
+
+/* bars and sheets */
+nav, .tbar { background: rgba(249, 249, 249, .94); }
+.sheetbox { background: var(--bg); }
+.scrim { background: rgba(0, 0, 0, .35); }
+
+/* filled controls: dark fill, white text */
+.btn.primary, .chip.on, .day.sel, .strip .chip.on, .rir .chip.on, .panel .rir .chip.on { color: #fff; }
+.btn.primary:active { background: #3a3a3c; }
+.day.sel b { background: #fff; }
+/* segmented control: white pill on a grey track, like iOS */
+.seg { background: var(--s2); }
+.seg button.on { background: #fff; color: var(--tx); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+/* switches: white knob */
+.sw::after, .tg input:checked + .sw::after { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+
+/* fields */
+input, textarea, select { background: var(--s1); }
+input:focus, textarea:focus, select:focus { border-color: var(--amber); }
+.val input, .panel .val input { color: var(--tx); text-shadow: none; }
+
+/* badges and tags */
+.tag { background: var(--s2); }
+.tag.pr, b.pr, main.pg .list.grp .row .tag.pr { color: #fff; }
+small.en { color: var(--mu); }
+
+/* toast */
+#toast, #toast:not(.bad):not(.pr) { color: #fff; }
+#toast.bad, #toast.pr { color: #fff; }
+
+/* tinted cards: light tints, dark readable text */
+.banner { background: #ffe5e3; color: #8a1c12; }
+.card.warn { background: #fff1e6; } .card.warn p { color: #7a3d12; }
+.row.next { background: var(--s1); }
+.sug { background: #e6f5ef; } .sug.hold { background: var(--s1); } .sug.reduce { background: #fff1e6; }
+.sug p { color: #3a3a3c; }
+.advice { background: #fff1e6; } .advice.rest { background: #e8f0fb; }
+.advice p { color: #3a3a3c; }
+.last em { color: #7a3d12; } button.last:active { background: #ffe1cc; }
+.note, .guide dd, ul.info, .exhead .target { color: #3a3a3c; }
+
+/* workout bits */
+.tmr .bg { stroke: var(--s2); }
+.plate.p5 { border-color: #8e8e93; }
+.chart .ln { stroke: var(--tx); }

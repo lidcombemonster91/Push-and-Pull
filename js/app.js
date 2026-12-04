@@ -9,7 +9,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v22'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v23'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -298,7 +298,25 @@ function finishSession(post) {
 // ================= rendering: shell =================
 const NAV = [['today', 'Today', tr('오늘')], ['routines', 'Routines', tr('루틴')], ['history', 'History', tr('기록')], ['progress', 'Progress', tr('성장')], ['settings', 'Settings', tr('설정')]];
 
+// Themes (pp-v23): css/apple.css is the default look, css/iron.css replaces it, css/light.css sits on top of apple.css.
+// index.html applies the saved theme before the first paint with the same rule; this keeps it in step afterwards
+// (setting changed, backup restored, another tab).
+const THEMES = ['apple', 'iron', 'light'];
+const themeOf = () => (THEMES.includes(S.settings.theme) ? S.settings.theme : 'apple');
+let themeOn = null;
+function applyTheme() {
+  const t = themeOf();
+  if (t === themeOn) return;
+  themeOn = t;
+  const on = { apple: t !== 'iron', iron: t === 'iron', light: t === 'light' };
+  for (const k of THEMES) { const l = document.getElementById('th-' + k); if (l) l.media = on[k] ? 'all' : 'not all'; }
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f2f2f7' : '#121417');
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t === 'light' ? 'light' : 'dark');
+}
+
 function render() {
+  applyTheme();
   const sc = document.querySelector('main')?.scrollTop || 0;
   if (ui.sheet?.type === 'timer' && !timerOpenable()) ui.sheet = null; // workout/timer gone (e.g. finished in another tab)
   // start sheet no longer valid: the routine was deleted or a workout started in another tab (REV-B-001/002)
@@ -645,6 +663,8 @@ function settingsView() {
   return `<header class="top lg"><h1>Settings</h1></header>
   <h2>${tr('언어')} · Language</h2>
   <div class="seg" role="radiogroup" aria-label="Language">${[['ko', '한국어'], ['en', 'English']].map(([k, n]) => `<button role="radio" aria-checked="${getLang() === k}" class="${getLang() === k ? 'on' : ''}" data-a="setLang" data-id="${k}" lang="${k}">${n}</button>`).join('')}</div>
+  <h2>${tr('테마')}</h2>
+  <div class="seg" role="radiogroup" aria-label="${tr('테마')}">${[['apple', tr('기본')], ['iron', 'IRON'], ['light', tr('라이트')]].map(([k, n]) => `<button role="radio" aria-checked="${themeOf() === k}" class="${themeOf() === k ? 'on' : ''}" data-a="setTheme" data-id="${k}">${n}</button>`).join('')}</div>
   <h2>${tr('타이머 · 화면')}</h2>
   <div class="list grp">
     ${toggle('sound', tr('휴식 종료 알림음'))}<div class="row vol"><div><b>${tr('알람 크기')}</b><p class="mu small">${tr('바꾸면 바로 들려줘요 · 6 = 기본')}</p></div><input type="range" min="1" max="10" step="1" data-c="sVol" value="${S.settings.alarmVol ?? 6}" aria-label="${tr('알람 크기')}"><b class="volv" id="volv">${S.settings.alarmVol ?? 6}</b></div><button class="row" data-a="testAlarm"><div><b>${tr('알람 미리 듣기')}</b><p class="mu small">${tr('무음 스위치가 꺼져 있고 볼륨이 켜져 있어야 들려요')}</p></div>${icon('play')}</button>${toggle('vibrate', tr('휴식 종료 진동'), navigator.vibrate ? '' : tr('이 기기/브라우저는 진동을 지원하지 않습니다 (iPhone Safari 등)'))}${toggle('wakeLock', tr('운동 중 화면 켜짐 유지'), 'wakeLock' in navigator ? '' : tr('이 브라우저는 지원하지 않습니다'))}
@@ -1079,6 +1099,7 @@ const A = {
     s.curEx = first; ui.setIdx = null; ui.inWorkout = true; ui.focusPanel = true; closeSheet(); save(); render();
     toast(tr('{n} {k}종목을 추가했어요', { n: r.name, k: items.length }));
   },
+  setTheme: (id) => { if (!THEMES.includes(id) || id === themeOf()) return; S.settings.theme = id; save(); render(); },
   setGoal: (id) => { S.settings.weekGoal = clamp(Math.round(+id) || 3, 1, 7); save(); render(); },
   setLang: (id) => { if (id === getLang()) return; S.settings.lang = id; save(); location.reload(); },
   exportJson: () => download(exportJSON(), `push-and-pull-backup-${ymd(Date.now())}.json`, 'application/json'),

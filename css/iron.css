@@ -1,0 +1,18 @@
+/* =====================================================================
+   IRON THEME — the pre-pp-v20 look (cast iron, machined steel, knurled
+   grips, stamped numbers) on today's layout. The textures themselves are
+   the IRON layer in app.css; this file is only on when IRON is chosen
+   (apple.css is off then) and fits the shared layout (grouped lists,
+   large titles, one-card week summary) to them.
+   ===================================================================== */
+:root { --r-card: 8px; --r-ctl: 8px; --sep: #2a2f35; }
+
+/* one machined frame around each grouped block instead of one per row */
+.list.grp, .week, main.pg > .tbl { border: 1px solid #2a2f35; box-shadow: var(--bevel); }
+.list.grp > .row, .week > div { border: 0; box-shadow: none; border-radius: 0; }
+.list.grp > .row + .row::before { height: 1px; }
+.list.grp > .row.routine.next { box-shadow: inset 3px 0 0 var(--amber); }
+
+/* stamped large titles */
+.home .top h1, .top.lg h1 { font-size: 38px; letter-spacing: .01em; }
+main.pg h2 { font-size: 19px; }

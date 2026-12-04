@@ -5,7 +5,7 @@ const KEY = 'pp:v1';
 const DB_DEFAULT = Array.from({ length: 20 }, (_, i) => (i + 1) * 2); // 2..40 kg, editable in Settings
 export const uid = () => (globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const defaultSettings = () => ({ sound: true, vibrate: true, wakeLock: true, barWeight: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], dumbbells: [...DB_DEFAULT], bodyweight: 0, warmupRest: 45, alarmVol: 6, weekGoal: 3 });
+const defaultSettings = () => ({ sound: true, vibrate: true, wakeLock: true, barWeight: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], dumbbells: [...DB_DEFAULT], bodyweight: 0, warmupRest: 45, alarmVol: 6, weekGoal: 3, theme: 'apple' });
 
 /** The whole persisted document. Shaped so a future cloud sync can diff by id + updatedAt. */
 export const S = {
@@ -50,7 +50,7 @@ export function restoreDefaults() {
 function adopt(d) {
   // missing keys come from the defaults, not from this device's current settings, so a backup restores the same everywhere (REV-C-005);
   // only the UI language stays when the backup has none
-  const keep = { settings: { ...defaultSettings(), lang: S.settings?.lang, ...(d.settings || {}) } };
+  const keep = { settings: { ...defaultSettings(), lang: S.settings?.lang, theme: S.settings?.theme ?? 'apple', ...(d.settings || {}) } };
   keep.settings.weekGoal = normGoal(keep.settings.weekGoal); // REV-C-006
   for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, {
