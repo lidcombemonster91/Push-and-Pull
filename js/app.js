@@ -128,7 +128,7 @@ function buildExercise(exerciseId, cfg) {
 }
 
 function startSession(routineId, o) {
-  if (active()) { ui.inWorkout = true; return render(); }
+  if (active()) { ui.inWorkout = true; ui.sheet = null; ui.startDraft = null; ui.pickCtx = null; return render(); } // started in another tab (REV-B-002)
   const r = S.routines[routineId];
   if (!r || !r.items.length) return toast(tr('루틴에 운동이 없습니다. 먼저 운동을 추가하세요.'), 'bad');
   // o.plan: today's list from the start sheet (swapped / skipped there, the routine itself is untouched)
@@ -165,12 +165,16 @@ function prevFor(ex, idx) {
   return { ...hit, date: sess ? `${new Date(sess.startedAt).getMonth() + 1}/${new Date(sess.startedAt).getDate()}` : '' };
 }
 // "지난번 22.5kg × 10 · 12/1": the heaviest work set of the last finished session with this exercise
+// (every entry of it in that session: the same exercise can appear twice, REV-B-005)
 function lastLine(e) {
   const h = lastHist(e.id, e.mode)[0];
   if (!h) return tr('기록 없음');
-  const top = L.doneWork(h).reduce((a, s) => (s.weight > a.weight ? s : a));
-  const d = new Date(S.sessions.find((x) => x.exercises.includes(h))?.startedAt || 0);
-  return `${tr('지난번')} ${fmtNum(top.weight ?? 0)}kg × ${top.reps} · ${d.getMonth() + 1}/${d.getDate()}`;
+  const sess = S.sessions.find((x) => x.exercises.includes(h));
+  const sets = (sess ? sess.exercises.filter((x) => x.exerciseId === e.id && !x.skipped && x.snap.mode === e.mode) : [h]).flatMap(L.doneWork);
+  const top = sets.reduce((a, s) => ((s.weight ?? 0) > (a.weight ?? 0) ? s : a));
+  const d = new Date(sess?.startedAt || 0);
+  const w = e.mode === 'bodyweight' ? (top.weight > 0 ? `${tr('맨몸')} + ${fmtNum(top.weight)}kg` : tr('맨몸')) : `${fmtNum(top.weight ?? 0)}kg`; // REV-B-006
+  return `${tr('지난번')} ${w} × ${top.reps} · ${d.getMonth() + 1}/${d.getDate()}`;
 }
 function suggestionFor(ex) {
   const h = lastHist(ex.exerciseId, ex.snap.mode);
@@ -245,6 +249,8 @@ const NAV = [['today', 'Today', tr('오늘')], ['routines', 'Routines', tr('루�
 function render() {
   const sc = document.querySelector('main')?.scrollTop || 0;
   if (ui.sheet?.type === 'timer' && !timerOpenable()) ui.sheet = null; // workout/timer gone (e.g. finished in another tab)
+  // start sheet no longer valid: the routine was deleted or a workout started in another tab (REV-B-001/002)
+  if (ui.startDraft && (!S.routines[ui.startDraft.rid] || active())) { ui.sheet = null; ui.startDraft = null; ui.pickCtx = null; ui.parentEx = null; }
   let body;
   if (ui.inWorkout && active()) body = workoutView();
   else {
@@ -613,6 +619,8 @@ function toggle(k, label, note) {
 
 // ================= Sheets =================
 function closeSheet() {
+  // picking an alternative for an exercise being edited: cancel goes back to that editor (REV-B-004)
+  if (ui.pickCtx === 'alt-add' && ui.parentEx) { ui.pickCtx = ui.prevCtx || 'lib'; ui.editEx = ui.parentEx; ui.sheet = { type: 'exedit', ex: ui.editEx }; return renderSheet(); }
   // swapping an exercise on the start sheet: closing goes back to the start sheet, not out of it
   if (ui.startDraft && (ui.sheet?.type === 'startAlt' || ui.pickCtx === 'start-replace')) { ui.pickCtx = null; ui.sheet = ui.startDraft; return renderSheet(); }
   const wasTimer = ui.sheet?.type === 'timer'; ui.sheet = null; ui.startDraft = null; if (wasTimer) render(); else renderSheet();
@@ -653,7 +661,8 @@ const chips = (name, n, cur, labels) => `<div class="chips">${Array.from({ lengt
 const SHEETS = {
   timer: () => timerFullHTML(),
   start(sh) {
-    const r = S.routines[sh.rid], on = sh.plan.filter((p) => !p.skipped);
+    // only exercises that still exist (another tab may have restored a backup, REV-B-003): rows, counts and the start all use this
+    const r = S.routines[sh.rid], on = sh.plan.filter((p) => !p.skipped && S.exercises[p.exerciseId]);
     return `<h3>${tr('{r} 시작', { r: esc(r.name) })}</h3>
     <p class="mu small">${on.length}${tr('종목 · 약')} ${Math.round(L.estimateSec(on) / 60)}${tr('분')}</p>
     <div class="list plan">${sh.plan.map((p, i) => { const e = S.exercises[p.exerciseId]; if (!e) return ''; return `<div class="row item pre ${p.skipped ? 'skip' : ''}"><div class="grow"><b>${i + 1}. ${exName(e)}</b><p class="mu small">${p.skipped ? tr('건너뜀') : lastLine(e)}${p.from && S.exercises[p.from] ? ' · ' + tr('{n} 대신', { n: esc(nm(S.exercises[p.from])) }) : ''}</p></div>
