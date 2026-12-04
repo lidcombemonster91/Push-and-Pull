@@ -61,10 +61,10 @@ function motivationCard() {
 function ranksHTML() {
   const total = L.lifetimeVolume(S.sessions, S.settings.bodyweight), r = L.rankFor(total);
   const row = (k, i) => {
-    const st = i < r.index ? 'done' : i === r.index ? 'cur' : i === r.index + 1 ? 'next' : '';
+    const st = i < r.index ? 'done' : i === r.index ? 'cur' : i === r.index + 1 ? 'next' : 'future';
     const right = st === 'cur' ? `<span class="tag">${tr('지금')}</span>`
       : st === 'next' ? `<span class="tag">${tr('{k} 남음', { k: fmtLeft(r.toNext) })}</span>`
-      : st === 'done' ? `<span class="ok" aria-label="${tr('달성')}">✓</span>` : '';
+      : st === 'done' ? `<span class="ok" role="img" aria-label="${tr('달성')}">✓</span>` : '';
     return `<div class="row lad ${st}"><span class="rk-ic" aria-hidden="true">${k.icon}</span><div class="grow"><b>${tr(k.name)}</b><p class="mu small">Lv.${k.level} · ${fmtTon(k.kg)}</p></div>${right}</div>`;
   };
   return `<h3>${tr('등급 사다리')}</h3>
@@ -989,10 +989,11 @@ const A = {
   openPlate: () => { ui.sheet = { type: 'plate' }; renderSheet(); },
   openTimer: () => { if (!timerOpenable()) return; ui.sheet = { type: 'timer' }; render(); },
   timerInfo: () => { ui.sheet = { type: 'info' }; renderSheet(); },
-  openRanks: () => { ui.sheet = { type: 'ranks' }; renderSheet();
+  // the tapped card is the opener even when the tap did not focus it (iPhone Safari), so closing returns focus there (REV-F-002)
+  openRanks: (id, el) => { ui.sheet = { type: 'ranks' }; renderSheet(); opener = el; openerKey = '[data-a="openRanks"]';
     // open with the current rank (or the first goal) in the middle; scroll only the sheet, never the page behind
-    const box = $sheet.querySelector('.sheetbox'), el = box?.querySelector('.lad.cur, .lad.next');
-    if (el) box.scrollTop = el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2; },
+    const box = $sheet.querySelector('.sheetbox'), hit = box?.querySelector('.lad.cur, .lad.next');
+    if (hit) box.scrollTop = hit.offsetTop - box.clientHeight / 2 + hit.offsetHeight / 2; },
   openPain: () => { sheetState.pp = null; sheetState.pl = 2; sheetState.note = ''; ui.sheet = { type: 'pain' }; renderSheet(); },
   pickPart: (id) => { keepPainNote(); sheetState.pp = id; renderSheet(); }, pickLvl: (id) => { keepPainNote(); sheetState.pl = +id; renderSheet(); },
   addPain: () => { if (!sheetState.pp) return toast(tr('부위를 선택하세요'), 'bad'); active().pain.push({ part: sheetState.pp, level: sheetState.pl, note: document.getElementById('painNote').value.trim(), at: Date.now() }); sheetState.pp = null; sheetState.note = ''; save(); renderSheet(); render(); },

@@ -515,7 +515,8 @@ button.card.rank:focus-visible { outline-offset: -3px; }
 .lad-total { font-family: var(--num); font-size: 24px; font-weight: 800; margin: 10px 0 2px; }
 .row.lad { min-height: 56px; }
 .row.lad .rk-ic { width: 38px; height: 38px; font-size: 20px; }
-.row.lad:not(.done):not(.cur):not(.next) { opacity: .55; }
+/* future ranks: dim only the badge, keep text readable (REV-F-001: whole-row opacity failed 4.5:1) */
+.row.lad.future .rk-ic { opacity: .45; } .row.lad.future b { color: var(--mu); font-weight: 650; }
 .list.grp > .row.lad.cur { background: rgba(255, 138, 61, .14); box-shadow: inset 3px 0 0 var(--amber); }
 .row.lad.cur .tag, .row.lad.next .tag { color: var(--amber); font-weight: 700; }
 .row.lad .ok { color: var(--amber); font-weight: 800; }
