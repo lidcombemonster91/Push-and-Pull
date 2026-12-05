@@ -79,5 +79,60 @@ for (const t of THEMES) {
   await ctx.close();
 }
 
+// ---- Bundle 2 — saving & input kept
+// two tabs: tab A is typing when tab B changes the theme → A's theme follows at once, typed text and cursor stay
+{
+  const ctx = await b.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const a = await withTheme(ctx, 'apple'), c = await ctx.newPage(); c.on('pageerror', (e) => errs.push(e.message));
+  await a.reload(); await a.waitForSelector('nav'); await c.goto(U); await c.waitForSelector('nav');
+  for (const p of [a, c]) await p.click('[data-a=tab][data-id=settings]');
+  await a.click('[data-c=sBw]'); await a.keyboard.type('72.5'); await a.keyboard.press('ArrowLeft'); await a.keyboard.press('ArrowLeft');
+  for (const t of ['light', 'pink', 'iron', 'apple']) {
+    await c.click(`[data-a=setTheme][data-id=${t}]`);
+    await a.waitForFunction((t) => document.documentElement.dataset.theme === t, t);
+    const s = await a.evaluate(state);
+    assert.deepEqual([s.links, s.color], [ON[t], COLOR[t]], `tab A follows ${t}`);
+    assert.deepEqual(await a.evaluate(() => { const el = document.activeElement; return [el.dataset.c, el.value, el.selectionStart]; }), ['sBw', '72.5', 2], `typing kept (${t})`);
+  }
+  ok('other tab changes theme 4 times → this tab follows each time, typed "72.5" and cursor position kept');
+  await a.keyboard.press('Enter'); await a.click('h1');
+  assert.equal(await a.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')).settings.bodyweight), 72.5); ok('the typed value still saves afterwards');
+  await ctx.close();
+}
+
+// backups: restore through the real file picker + confirm
+{
+  const ctx = await b.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const p = await withTheme(ctx, 'iron'); await p.reload(); await p.waitForSelector('nav');
+  const backup = async (theme) => p.evaluate((theme) => {
+    const S = JSON.parse(localStorage.getItem('pp:v1')); const d = JSON.parse(JSON.stringify(S));
+    if (theme === undefined) delete d.settings.theme; else d.settings.theme = theme;
+    return JSON.stringify({ app: 'push-and-pull', schema: S.schema, exportedAt: new Date().toISOString(), data: d });
+  }, theme);
+  const restore = async (text, valid = true) => {
+    await p.click('[data-a=tab][data-id=settings]');
+    await p.setInputFiles('#file', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+    if (valid) { await p.click('[data-a=confirmOk]'); await p.waitForSelector('#toast:has-text("복원했습니다")'); }
+    else await p.waitForSelector('#toast:has-text("JSON")');
+  };
+  const theme = () => p.evaluate(() => [document.documentElement.dataset.theme, JSON.parse(localStorage.getItem('pp:v1')).settings.theme]);
+
+  await restore(await backup(undefined));
+  assert.deepEqual(await theme(), ['iron', 'iron']); ok('old backup without a theme: this phone keeps its theme (iron)');
+  await restore(await backup('pink'));
+  assert.deepEqual(await theme(), ['pink', 'pink']); assert.deepEqual((await p.evaluate(state)).links, ON.pink); ok('backup with a theme (pink) applies it at once');
+  await p.reload(); await p.waitForSelector('nav'); assert.equal((await theme())[0], 'pink'); ok('…and it is still pink after reopening');
+  await restore(await backup('neon'));
+  assert.equal((await theme())[0], 'apple'); assert.deepEqual((await p.evaluate(state)).links, ON.apple);
+  await p.reload(); await p.waitForSelector('nav'); assert.equal((await theme())[0], 'apple'); ok('backup with an unknown theme value shows the default theme, also after reopening');
+  await p.evaluate(() => { const S = JSON.parse(localStorage.getItem('pp:v1')); S.settings.theme = 'light'; localStorage.setItem('pp:v1', JSON.stringify(S)); });
+  await p.reload(); await p.waitForSelector('nav');
+  const before = await p.evaluate(() => localStorage.getItem('pp:v1'));
+  await restore('{"app": "push-and-pull", "data": {', false);
+  assert.equal(await p.locator('[data-a=confirmOk]').count(), 0);
+  assert.equal(await p.evaluate(() => localStorage.getItem('pp:v1')), before); assert.equal((await theme())[0], 'light'); ok('broken JSON file: rejected, data and theme (light) untouched');
+  await ctx.close();
+}
+
 assert.deepEqual(errs, []); ok('no page errors');
 await b.close(); srv.close();
