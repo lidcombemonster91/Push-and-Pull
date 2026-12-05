@@ -9,7 +9,7 @@
 | **C. 동기 부여** | 7. 지금까지 든 무게 총량으로 등급 매기기 (Nike Run Club 레벨 참고)<br>8. Weekly/Daily Streak을 운동이 끝날 때 축하 (나중에 grill me로 더 정함) | 배포 완료 (pp-v18) · Codex 리뷰 반영 · iPhone 확인 완료 → [spec](superpowers/specs/2026-12-04-motivation-design.md) |
 | **E. 콘텐츠** | 1. 운동 종류 더 넣기 | 배포 완료 (pp-v19, 운동 28개 추가) · Claude 리뷰 반영 · iPhone 확인 완료 |
 | **D. 겉모습** | 3. 애플 디자인을 참고해 UI 다듬기<br>4. 지금 테마는 유지하고 다른 테마도 고를 수 있게 (나중에 해도 됨) | ③ 배포 완료 (pp-v20, pp-v22) · ④ 테마 4개 배포 완료 (pp-v23: 기본·IRON·라이트·핑크) · Codex 리뷰 반영 · pp-v23 iPhone 확인 대기 (아래 "다음에 할 일" 1) |
-| **G. 코드 구조 정리** | 화면 동작은 그대로 두고, 운동 규칙을 자동 테스트로 지킬 수 있게 코드를 나눔. 순서: **G2 → G1 → G3** (한 브랜치, 단계마다 커밋)<br>G2. "지난번 기록" 찾기를 한 곳으로: `logic.js`의 `history()`가 기록과 그 세션(날짜)을 함께 돌려줌 → `app.js`의 `lastHist`·`prevFor`·`lastLine`에서 세션을 다시 찾는 코드 3곳 제거<br>G1. 운동 세션 규칙을 `js/session.js`로 분리: `app.js`의 `completeSet`·`finishSession`·`buildExercise` 안의 규칙(PR 판정, 다음 세트 무게 이어받기, 슈퍼세트·다음 운동 이동, 휴식 시간)을 화면 처리(toast·진동·render)와 떼어 냄 → `tests/logic.test.mjs`처럼 CI에서 자동 검사<br>G3. 반복 코드 묶기: 기본 루틴 만들기 3곳(`store.js`의 seed·restoreDefaults·migrate) → `builtinRoutine()`, 운동 기본값 복사 4곳(`app.js`) → `itemDefaults()` | 배포 완료 (pp-v24, 2026-12-04 MacBook) · iPhone 확인 대기 (아래 "다음에 할 일" 3) |
+| **G. 코드 구조 정리** | 화면 동작은 그대로 두고, 운동 규칙을 자동 테스트로 지킬 수 있게 코드를 나눔. 순서: **G2 → G1 → G3** (한 브랜치, 단계마다 커밋)<br>G2. "지난번 기록" 찾기를 한 곳으로: `logic.js`의 `history()`가 기록과 그 세션(날짜)을 함께 돌려줌 → `app.js`의 `lastHist`·`prevFor`·`lastLine`에서 세션을 다시 찾는 코드 3곳 제거<br>G1. 운동 세션 규칙을 `js/session.js`로 분리: `app.js`의 `completeSet`·`finishSession`·`buildExercise` 안의 규칙(PR 판정, 다음 세트 무게 이어받기, 슈퍼세트·다음 운동 이동, 휴식 시간)을 화면 처리(toast·진동·render)와 떼어 냄 → `tests/logic.test.mjs`처럼 CI에서 자동 검사<br>G3. 반복 코드 묶기: 기본 루틴 만들기 3곳(`store.js`의 seed·restoreDefaults·migrate) → `builtinRoutine()`, 운동 기본값 복사 4곳(`app.js`) → `itemDefaults()` | 배포 완료 (pp-v24, 2026-12-04 MacBook) · iPhone 확인 완료 (PR 알림·다음 세트 무게·슈퍼세트·종료 저장) |
 | **F. 등급 다듬기** | 9. 동물 등급 그림을 레벨마다 맞게: 코뿔소 🦏 · 코끼리 🐘 · 티라노사우루스 🦖 · 향유고래 🐋 · 대왕고래 🐳 (지금은 다섯 레벨 모두 🐘). 하늘·우주·건물은 지금처럼 테마 그림 하나 유지<br>10. 등급을 누르면 레벨 사다리 화면: 20단계 전체와 각 무게, 지금 위치, 다음까지 남은 무게 | 배포 완료 (pp-v21) · Codex 리뷰 반영 · iPhone 확인 완료 |
 
 ## A에서 정한 것 (요약)
@@ -78,7 +78,7 @@
   - G2: `logic.js`에 `historyWithSession()` → `prevFor`·`lastLine`의 세션 다시 찾기 제거(`lastHist`는 원래 세션을 안 찾아서 2곳)
   - G1: `js/session.js`(PR 판정·무게 이어받기·슈퍼세트/다음 운동 이동·휴식·세트 검사·종료 정리) + `tests/session.test.mjs` 9개
   - G3: `store.js` `builtinRoutine()`, `app.js` `itemDefaults()`(3곳. 시작 전 바꾸기는 원래 세트 수를 써서 그대로 둠)
-  - pp-v24 배포. 남은 일: iPhone에서 PR 알림·다음 세트 무게·슈퍼세트 이동·운동 종료 저장 확인, 테마 테스트 3묶음
+  - pp-v24 배포, iPhone 확인 완료(PR 알림·다음 세트 무게·슈퍼세트 이동·운동 종료 저장). 남은 일: 테마 테스트 3묶음
 - **2026-12-04 (회사 PC)**
   - D③-2 루틴·기록·성장·설정 탭 묶음 목록·큰 제목 → pp-v22 배포 (탭 제목은 영어 유지, Codex REV-D2-001~005 반영)
   - A·B·C·E·F와 pp-v22까지 iPhone 확인 완료
