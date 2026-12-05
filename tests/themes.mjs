@@ -134,5 +134,69 @@ for (const t of THEMES) {
   await ctx.close();
 }
 
+// ---- Bundle 3 — workout state & accessibility, in every theme
+// colour helpers: composite the element's background over its ancestors, then WCAG contrast
+const CONTRAST = `(() => {
+  const rgba = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return [0, 0, 0, 0]; const v = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return [v[0], v[1], v[2], v[3] ?? 1]; };
+  const over = (top, bot) => { const a = top[3]; return [0, 1, 2].map((i) => top[i] * a + bot[i] * (1 - a)).concat(1); };
+  window.__bgOf = (el) => { const stack = []; for (let e = el; e; e = e.parentElement) stack.push(rgba(getComputedStyle(e).backgroundColor)); let c = [255, 255, 255, 1]; for (let i = stack.length - 1; i >= 0; i--) c = over(stack[i], c); return c; };
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  window.__contrast = (el) => { const bg = window.__bgOf(el), fg = over(rgba(getComputedStyle(el).color), bg); const [x, y] = [lum(fg), lum(bg)].sort((a, b) => b - a); return (x + 0.05) / (y + 0.05); };
+})();`;
+{
+  const ctx = await b.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message));
+  await p.addInitScript(CONTRAST);
+  await p.goto(U); await p.waitForSelector('nav');
+  // one finished workout (so Progress has its dropdown) + an active one with chips in every state:
+  // 0 full · 1 part · 2 superset(linked to 3) + part · 3 plain · 4 skipped · 5, 6 plain
+  await p.click('[data-a=openStart][data-id=r-push]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel');
+  await p.evaluate(() => {
+    const S = JSON.parse(localStorage.getItem('pp:v1')); const a = S.sessions.find((x) => x.status === 'active');
+    const done = (st) => Object.assign(st, { weight: 20, reps: 10, done: true, doneAt: Date.now() });
+    a.exercises[0].sets.forEach(done); done(a.exercises[1].sets[0]);
+    a.exercises[2].link = true; done(a.exercises[2].sets[0]); a.exercises[4].skipped = true; a.curEx = 5;
+    const old = JSON.parse(JSON.stringify(a)); Object.assign(old, { id: 'old', status: 'done', startedAt: Date.now() - 2 * 86400000, endedAt: Date.now() - 2 * 86400000 + 3600000 });
+    old.exercises.forEach((e) => { e.skipped = false; e.link = false; e.sets.forEach(done); });
+    S.sessions.unshift(old); localStorage.setItem('pp:v1', JSON.stringify(S));
+  });
+  const chip = (i) => p.evaluate((i) => {
+    const el = document.querySelector(`.strip .chip[data-id="${i}"]`), c = getComputedStyle(el), af = getComputedStyle(el, '::after');
+    const rings = (c.boxShadow.match(/rgba?\([^)]+\)/g) || []).filter((x) => !/, 0\)$/.test(x));
+    return { look: [c.backgroundColor, c.color, c.boxShadow, c.textDecorationLine].join(' | '), ring: rings.some((x) => x !== c.backgroundColor), bar: af.content !== 'none' && parseFloat(af.width) > 0 && af.backgroundColor !== 'rgba(0, 0, 0, 0)' };
+  }, i);
+  const setTheme = async (t) => { await p.evaluate((t) => { const S = JSON.parse(localStorage.getItem('pp:v1')); S.settings.theme = t; localStorage.setItem('pp:v1', JSON.stringify(S)); }, t); await p.reload(); await p.waitForSelector('.strip'); await p.waitForLoadState('load'); };
+  for (const t of THEMES) {
+    await setTheme(t);
+    await p.click('.strip .chip[data-id="5"]');
+    const L = { full: await chip(0), part: await chip(1), lnkPart: await chip(2), plain: await chip(3), skip: await chip(4), on: await chip(5) };
+    await p.click('.strip .chip[data-id="1"]'); L.onPart = await chip(1);
+    await p.click('.strip .chip[data-id="0"]'); L.onFull = await chip(0);
+    await p.click('.strip .chip[data-id="2"]'); L.onLnkPart = await chip(2);
+    const states = ['plain', 'part', 'full', 'skip', 'on', 'onPart', 'onFull'];
+    const looks = states.map((k) => L[k].look);
+    assert.equal(new Set(looks).size, states.length, `${t}: chip states look alike\n` + states.map((k) => `${k}: ${L[k].look}`).join('\n'));
+    assert.notEqual(L.lnkPart.look, L.plain.look, `${t}: linked+part looks plain`); assert.notEqual(L.onLnkPart.look, L.on.look, `${t}: selected linked+part hides progress`);
+    for (const k of ['part', 'onPart', 'onFull', 'onLnkPart']) assert.ok(L[k].ring, `${t}: ${k} progress ring is missing or the same colour as the chip`);
+    assert.ok(L.lnkPart.bar && L.onLnkPart.bar, `${t}: superset bar missing`); assert.ok(!L.plain.bar && !L.on.bar, `${t}: bar on an unlinked chip`);
+    ok(`${t}: exercise chips — plain / part / full / skipped / selected / selected+part / selected+full all look different; superset bar shows, with its progress, selected or not`);
+
+    // selected set row: every text in it readable (4.5:1)
+    await p.click('.strip .chip[data-id="5"]');
+    const low = await p.evaluate(() => [...document.querySelectorAll('.srow.sel .sn, .srow.sel .prev, .srow.sel .cur')].map((el) => [el.className, Math.round(window.__contrast(el) * 100) / 100]).filter(([, c]) => c < 4.5));
+    assert.deepEqual(low, [], `${t}: low contrast in selected set row`);
+    ok(`${t}: selected set row text contrast ≥ 4.5:1`);
+
+    // Progress dropdown: keyboard focus is visible
+    await p.click('[data-a=exitWorkout]'); await p.click('[data-a=tab][data-id=progress]'); await p.waitForSelector('[data-c=progEx]');
+    await p.focus('.seg.small button'); await p.keyboard.down('Shift'); await p.keyboard.press('Tab'); await p.keyboard.up('Shift');
+    const f = await p.evaluate(() => { const el = document.activeElement, c = getComputedStyle(el); return { c: el.dataset.c, fv: el.matches(':focus-visible'), ring: c.boxShadow !== 'none' || (c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0) }; });
+    assert.deepEqual(f, { c: 'progEx', fv: true, ring: true }, `${t}: dropdown focus`);
+    ok(`${t}: Progress dropdown shows a focus ring when reached by keyboard`);
+    await p.click('[data-a=tab][data-id=today]'); await p.click('[data-a=resume]');
+  }
+  await ctx.close();
+}
+
 assert.deepEqual(errs, []); ok('no page errors');
 await b.close(); srv.close();
