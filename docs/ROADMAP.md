@@ -25,7 +25,7 @@
 | 묶음 | 할 일 | 참고 앱 | 크기 | 상태 |
 |---|---|---|---|---|
 | **H1. 워밍업 세트 자동 계산** | 첫 작업 세트 무게를 기준으로 워밍업 세트를 자동으로 넣습니다(예: 바만 → 50% → 70% → 85%). 보유 플레이트와 덤벨 목록에 맞춰 반올림합니다. 워밍업 세트를 표시하는 기능과 워밍업 휴식 설정은 이미 있습니다. | Hevy·Strong | 작음 | 완료 (pp-v25, iPhone 확인 전) |
-| **H2. 드롭·실패 세트** | 워밍업처럼 세트 종류를 고르게 합니다. 신기록 판정, 볼륨, 다음 세트 무게 이어받기 규칙(`js/session.js`)을 함께 정하고 단위 테스트를 추가합니다. | Hevy·Strong | 보통 | 범위 정하기 전 |
+| **H2. 드롭·실패 세트** | 워밍업처럼 세트 종류를 고르게 합니다. 신기록 판정, 볼륨, 다음 세트 무게 이어받기 규칙(`js/session.js`)을 함께 정하고 단위 테스트를 추가합니다. | Hevy·Strong | 보통 | 범위 정함, Codex 검토 5회 완료 → 구현 승인 대기 |
 | **H3. 체중 기록과 그래프** | 체중을 날짜별로 남기고 성장 탭에 그래프를 그립니다. 맨몸 운동 볼륨도 그날 체중으로 계산합니다. 지금은 설정에 체중 값이 하나뿐입니다. | 셋 다 | 작음~보통 | 범위 정하기 전 |
 | **H4. 근육 회복 지도** | 앞·뒤 몸 그림에 근육마다 회복 정도를 색으로 보여 줍니다(최근 세트 수와 지난 날짜로 계산). 시작 전 화면에도 "가슴 회복 60%" 같은 안내를 넣습니다. 근육 정보와 주간 부위별 세트 계산(`weeklyMuscleSets`)은 이미 있습니다. | Fitbod | 보통 | 범위 정하기 전 |
 | **완성 확인** | 테스터들에게 "이 앱만 쓰는지, 빠진 기능이 없는지" 직접 묻고 답을 여기에 적습니다. 새로 나온 빈칸은 H5~로 추가합니다. | | | H1~H3 끝난 뒤 |
@@ -59,7 +59,12 @@
 출처: [Boostcamp 비교](https://www.boostcamp.app/best/workout-apps) · [Hevy App Store](https://apps.apple.com/app/id1458862350) · [Hevy 기능 안내](https://help.hevyapp.com/hc/en-us/articles/33106320824727) · [Strong App Store](https://apps.apple.com/app/strong/id464254577) · [RepReturn Strong 리뷰](https://repreturn.com/strong-app-review/) · [Fitbod App Store](https://apps.apple.com/app/id1041517543) · [TechRadar Fitbod 리뷰](https://www.techradar.com/health-fitness/fitbod-app-review) · [Fitbod 회복 설명](https://fitbod.me/blog/how-fitbods-ai-knows-exactly-when-you-should-lift-heavier-and-when-to-recover/)
 
 ## 작업 방식 (1단계에서 이어받음)
-1. 범위 정하기: 사용자에게 질문해 정하고, 필요하면 `docs/superpowers/specs/`에 spec을 씁니다. 결정은 아래 "정한 것"에 적습니다.
+1. 범위 정하기 (2026-12-06부터 모든 묶음에 적용하는 루프)
+   1. 사용자에게 질문해 범위를 정합니다.
+   2. `docs/superpowers/specs/`에 spec을 씁니다.
+   3. `claudex-loop:codex-review`로 Codex 검토를 받습니다(최대 5회). 지적마다 받아들일지 정해 spec에 반영하고, 처리 결과를 spec의 "Codex 검토 N차 반영" 표에 남깁니다.
+   4. 최종 결과를 사용자에게 요약해 보고합니다. 정한 것, Codex 지적과 처리 결과, 남은 결정을 넣습니다.
+   5. 사용자가 승인하면 2번(구현)으로 넘어갑니다. 결정은 아래 "정한 것"에 적습니다.
 2. 브랜치에서 만들기 → `npm run verify` 통과 → 리뷰(Codex/Claude) 반영
 3. 배포: `js/app.js`의 `BUILD`와 `sw.js`의 `VERSION`을 다음 번호(pp-v25~)로 올리고 main에 합침
 4. iPhone 확인: 설정 → 업데이트 확인으로 새 버전인지 본 뒤 직접 조작
@@ -78,10 +83,22 @@
 - 다시 누르면 아직 하지 않은 워밍업만 새로 계산합니다.
 - Codex 설계 검토 5회: 지적 16개를 반영했습니다. 마지막 판정은 REVISE(낮음 1개, 고침)이고, 사용자 결정으로 진행했습니다.
 
+### H2에서 정한 것 (2026-12-06, 설계: [`superpowers/specs/2026-12-06-h2-drop-failure-sets-design.md`](superpowers/specs/2026-12-06-h2-drop-failure-sets-design.md))
+- **고르는 방식:** 세트 줄의 번호를 누르면 종류 메뉴(일반/워밍업 W/드롭 D/실패 F)가 뜹니다. [워밍업] 토글 버튼은 없앱니다.
+- **실패 세트:** 일반 세트와 똑같이 셉니다. RIR은 0으로 고정합니다.
+- **드롭 세트:** 볼륨, 세트 수, 부위별 세트에만 넣습니다. 신기록, 증량 제안, 무게 이어받기에서는 뺍니다. 무게는 직접 입력합니다(도우미 없음).
+- **드롭 휴식:** 다음 세트가 드롭이면 휴식 없이 바로 그 세트로 넘어갑니다.
+- **완료한 세트:** 종류를 바꿀 수 없습니다.
+- **Codex 설계 검토 5회:** 지적 20개를 반영했습니다(일부만 받아들인 것 4개).
+  - 마지막 판정은 REVISE(지적 1개)이고, 그것도 고쳤습니다.
+  - 5회 상한이라 마지막 수정은 다시 검토받지 않았습니다.
+
 ## 작업 기록
 - **2026-12-06 (집 MacBook)**
   - 1단계 마무리: 자동 테스트 보강 완료(`tests/flows.mjs`), `tests/update.mjs` 가끔 실패하던 문제 수정, 원격의 합쳐진 옛 브랜치 7개 삭제
   - 상위 앱 3개(Hevy, Fitbod, Strong) 벤치마킹 → 사용자 인터뷰로 2단계 목표를 정함
   - 1단계 로드맵을 `docs/archive/ROADMAP-1-A-to-G.md`로 옮기고, 이 로드맵을 새로 만듦
   - H1 범위를 정함 → Codex 설계 검토 5회 → 구현 (`tests/warmup.mjs` 추가) → Codex 코드 리뷰(지적 없음) → pp-v25 배포
+  - H2 범위를 정함 → Codex 설계 검토 5회 → 사용자 구현 승인 대기. 이때부터 "범위 → Codex 검토 → 요약 보고" 루프를 작업 방식으로 정함
+  - 남은 일: 복원 중 중간 저장이 여러 번 생깁니다(`restoreDefaults`, 마이그레이션 플래그마다 저장). H2 전부터 있던 동작입니다(Codex H2-18).
   - 남은 일: 플레이트 계산기(`plateCalc`)는 큰 플레이트부터 채워서, 특이한 플레이트 조합(예: 10·6kg으로 44kg)에서 맞출 수 있는 무게를 못 찾습니다. 워밍업은 별도 계산(`maxLoadable`)이라 영향이 없습니다.
