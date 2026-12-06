@@ -10,7 +10,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v24'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v25'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -395,6 +395,7 @@ function workoutView() {
       <button class="btn" data-a="addSet">${icon('plus')} ${tr('세트')}</button>
       <button class="btn" data-a="delSet" ${ex.sets.length < 2 ? 'disabled' : ''}>${icon('minus')} ${tr('세트')}</button>
       <button class="btn ${sel >= 0 && ex.sets[sel].type === 'warmup' ? 'on' : ''}" data-a="toggleWarm" ${sel < 0 ? 'disabled' : ''}>${tr('워밍업')}</button>
+      ${R.warmKind(ex.snap, S.exercises[ex.exerciseId], ex.exerciseId) ? `<button class="btn" data-a="calcWarm">${tr('워밍업 계산')}</button>` : ''}
       <button class="btn" data-a="skipEx">${tr('건너뛰기')}</button></div>`}
     <details class="acc" ${ui.guideOpen ? 'open' : ''} data-i="guide"><summary>${tr('자세 가이드')}</summary>${lib ? guideHTML(lib) : tr('<p class="mu">운동 정보가 삭제되었습니다.</p>')}</details>
     <details class="acc"><summary>${tr('메모 · 컨디션')}</summary>
@@ -947,6 +948,15 @@ const A = {
     const i = selectedSet(ex) >= 0 ? selectedSet(ex) : ex.sets.length - 1;
     const del = () => { ex.sets.splice(i, 1); ui.setIdx = null; save(); closeSheet(); render(); };
     if (ex.sets[i].done) confirmSheet(tr('완료한 세트를 삭제할까요?'), tr('기록된 중량과 반복수가 사라집니다.'), tr('삭제'), del); else del();
+  },
+  calcWarm: () => {
+    const ex = cur(), kind = R.warmKind(ex.snap, S.exercises[ex.exerciseId], ex.exerciseId);
+    if (!kind) return;
+    const r = R.insertWarmups(ex, kind, S.settings, uid);
+    if (r === 'noWeight') return toast(tr('첫 세트 무게를 입력하세요'), 'bad');
+    if (r === 'none') { save(); render(); return toast(tr('추가할 워밍업이 없어요')); }
+    ui.setIdx = ex.sets.findIndex((s) => s.type === 'warmup' && !s.done);
+    save(); render(); toast(tr('워밍업 {n}세트 추가', { n: r }));
   },
   toggleWarm: () => { const ex = cur(), st = ex.sets[selectedSet(ex)]; if (st.done) return toast(tr('완료 취소 후 변경하세요'), 'bad'); st.type = st.type === 'warmup' ? 'work' : 'warmup'; save(); render(); },
   applySug: () => {

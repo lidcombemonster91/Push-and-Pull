@@ -28,7 +28,7 @@ export const setErrorHandler = (f) => (onError = f);
 const builtinRoutine = (r) => ({ id: r.id, name: r.name, desc: r.desc, builtin: true, addon: !!r.addon, updatedAt: Date.now(), items: r.items.map((i) => ({ id: uid(), ...i })) });
 
 function seed() {
-  S.meta = { ...(S.meta || {}), absV11: true, exV19b: true }; // fresh installs already get the abs session and the pp-v19 exercises
+  S.meta = { ...(S.meta || {}), absV11: true, exV19b: true, assistV25: true }; // fresh installs already get the abs session and the pp-v19 exercises
   S.exercises = {};
   for (const e of DEFAULT_EXERCISES) S.exercises[e.id] = clone(e);
   S.routines = {}; S.routineOrder = [];
@@ -104,6 +104,12 @@ function migrate() {
     for (const id of NEW_V19) if (!S.exercises[id]) S.exercises[id] = clone(DEFAULT_EXERCISES.find((e) => e.id === id));
     for (const id of ABS_ALTS) { const x = S.exercises[id], d = DEFAULT_EXERCISES.find((e) => e.id === id); if (x && !x.custom) x.alts = [...new Set([...(x.alts || []), ...d.alts.filter((a) => S.exercises[a])])]; }
     S.meta.exV19b = true;
+    save();
+  }
+  if (!S.meta.assistV25) { // pp-v25: assisted pull-up is marked assist (no % warm-ups: lower weight = harder)
+    const x = S.exercises['assisted-pull-up'];
+    if (x && !x.custom) x.assist = true;
+    S.meta.assistV25 = true;
     save();
   }
 }

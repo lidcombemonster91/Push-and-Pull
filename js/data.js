@@ -12,7 +12,7 @@ const X = (id, ko, name, o) => {
     id, name, ko, primary: o.p, secondary: o.s || [], equipment: o.eq, mode: o.mode,
     sets: o.n, repMin: o.r[0], repMax: o.r[1], rir: o.rir ?? 2, rest: o.rest, inc: o.inc,
     setup: o.setup, form: o.form, breath: o.breath || d.breath, tempo: o.tempo || d.tempo, mistakes: o.mis,
-    alts: o.alts || [], custom: false,
+    alts: o.alts || [], custom: false, ...(o.assist ? { assist: true } : {}),
   };
 };
 
@@ -91,7 +91,7 @@ export const DEFAULT_EXERCISES = [
     form: '팔꿈치를 고정하고 어깨 쪽으로 말아 올립니다.', mis: '몸 흔들기 · 손목 꺾임', alts: ['cable-curl', 'db-curl'] }),
   // Pull alternatives
   X('pull-up', '풀업', 'Pull-up', { p: ['등'], s: ['이두'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [5, 10], rest: 120, inc: 2.5, kind: 'pull', setup: '어깨너비보다 넓게 오버핸드 그립.', form: '가슴을 바에 가져가듯 당깁니다.', mis: '반동(키핑) · 반만 내려옴' }),
-  X('assisted-pull-up', '어시스티드 풀업', 'Assisted Pull-up', { p: ['등'], s: ['이두'], eq: '머신', mode: 'machine', n: 3, r: [8, 12], rest: 90, inc: 2.5, kind: 'pull', setup: '표시 중량은 보조 무게(낮을수록 어려움). 무릎 패드에 올라섭니다.', form: '어깨를 내리고 가슴을 바에 가져가듯 당깁니다.', mis: '반동 · 어깨 으쓱' }),
+  X('assisted-pull-up', '어시스티드 풀업', 'Assisted Pull-up', { p: ['등'], s: ['이두'], eq: '머신', mode: 'machine', assist: true, n: 3, r: [8, 12], rest: 90, inc: 2.5, kind: 'pull', setup: '표시 중량은 보조 무게(낮을수록 어려움). 무릎 패드에 올라섭니다.', form: '어깨를 내리고 가슴을 바에 가져가듯 당깁니다.', mis: '반동 · 어깨 으쓱' }),
   X('one-arm-db-row', '원암 덤벨 로우', 'One-Arm Dumbbell Row', { p: ['등'], s: ['이두', '후면삼각근'], eq: '덤벨', mode: 'perHand', n: 3, r: [8, 12], rest: 90, inc: 2, kind: 'pull', setup: '벤치에 한 손과 무릎을 올리고 등을 평평하게.', form: '팔꿈치를 엉덩이 쪽으로 당깁니다.', mis: '몸통 회전 · 반동' }),
   X('machine-row', '머신 로우', 'Machine Row', { p: ['등'], s: ['이두', '후면삼각근'], eq: '머신', mode: 'machine', n: 3, r: [8, 12], rest: 90, inc: 2.5, kind: 'pull', setup: '가슴 패드와 손잡이 위치를 조절.', form: '견갑을 모으며 당깁니다.', mis: '상체 반동 · 어깨 으쓱' }),
   X('face-pull', '페이스 풀', 'Face Pull', { p: ['후면삼각근'], s: ['등'], eq: '케이블', mode: 'machine', n: 3, r: [12, 15], rest: 60, inc: 2.5, kind: 'pull', setup: '풀리를 얼굴 높이에 두고 로프를 잡습니다.', form: '로프를 이마 양옆으로 당기며 팔꿈치를 높게 벌립니다.', mis: '너무 무겁게 해서 상체 반동' }),

@@ -16,6 +16,49 @@ export function ladderStep(list, cur, dir) {
   return lower.length ? lower[lower.length - 1] : null;
 }
 export const round025 = (n) => Math.round(n * 4) / 4;
+/** Round DOWN to a multiple of step (never heavier than x). */
+export const floorTo = (x, step) => +(Math.floor(x / step + 1e-9) * step).toFixed(3);
+
+// Warm-up loading (H1). Works in whole 10 g units: bar and plates rounded UP, the target rounded DOWN,
+// so a computed load at or under the target is physically at or under it too.
+const toUnitUp = (x) => Math.ceil(x * 100 - 1e-6);
+const PLATE_LIST_MAX = 50, DP_BUDGET = 1e6;
+/** Plate denominations in 10 g units, descending: only the first 50 entries are looked at (before any sort),
+ *  junk / zero / heavier-than-one-side values dropped, duplicates merged. */
+export function loadablePlates(plates, sideUnits) {
+  const out = new Set();
+  for (const p of (Array.isArray(plates) ? plates : []).slice(0, PLATE_LIST_MAX)) {
+    const n = typeof p === 'number' ? p : NaN;
+    if (!Number.isFinite(n)) continue;
+    const u = toUnitUp(n);
+    if (u > 0 && u <= sideUnits) out.add(u);
+  }
+  return [...out].sort((a, b) => b - a);
+}
+/**
+ * Barbell load for a warm-up: never above target (always). It is the heaviest loadable weight while
+ * (side units x plate kinds) stays within the work budget; past that it greedily fills big plates first,
+ * which can come out a little lighter (fine for a warm-up). null when the target is under the bar.
+ */
+export function maxLoadable(target, bar, plates) {
+  const tU = Math.floor(target * 100 + 1e-6), bU = toUnitUp(bar);
+  if (!(target > 0) || tU < bU) return null;
+  const side = Math.floor((tU - bU) / 2);
+  const ps = loadablePlates(plates, side);
+  let best = 0;
+  if (side > 0 && ps.length) {
+    if ((side + 1) * ps.length <= DP_BUDGET) {
+      const ok = new Uint8Array(side + 1); ok[0] = 1;
+      for (let s = 1; s <= side; s++) for (const p of ps) if (p <= s && ok[s - p]) { ok[s] = 1; break; }
+      for (best = side; best > 0 && !ok[best]; best--);
+    } else {
+      let rem = side;
+      for (const p of ps) rem -= Math.floor(rem / p) * p;
+      best = side - rem;
+    }
+  }
+  return (bU + best * 2) / 100;
+}
 export const fmtNum = (n) => (n == null || n === '' || Number.isNaN(+n) ? '–' : String(+(+n).toFixed(2)));
 export const pad = (n) => String(n).padStart(2, '0');
 export const fmtTime = (sec) => {

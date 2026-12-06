@@ -3,7 +3,7 @@
 import * as L from './logic.js';
 
 export function snapOf(ex, cfg) {
-  return { name: ex.name, ko: ex.ko, mode: ex.mode, primary: [...ex.primary], secondary: [...(ex.secondary || [])], repMin: cfg.repMin, repMax: cfg.repMax, rir: cfg.rir, rest: cfg.rest, inc: ex.inc, rule: ex.rule || 'strict' };
+  return { name: ex.name, ko: ex.ko, mode: ex.mode, primary: [...ex.primary], secondary: [...(ex.secondary || [])], repMin: cfg.repMin, repMax: cfg.repMax, rir: cfg.rir, rest: cfg.rest, inc: ex.inc, rule: ex.rule || 'strict', equip: ex.equipment, assist: !!ex.assist };
 }
 
 export const newSet = (id, type, weight, reps, rir) => ({ id, type, weight, reps, rir, done: false, def: weight });
@@ -18,6 +18,59 @@ export function buildExercise(lib, exerciseId, cfg, lastEx, makeId) {
     sets.push(newSet(makeId(), 'work', p ? p.weight : null, p ? p.reps : cfg.repMin, cfg.rir));
   }
   return { id: makeId(), exerciseId, snap: snapOf(lib, cfg), skipped: false, formBreak: false, note: '', sets };
+}
+
+// ---- warm-up sets (H1) ----
+const WARM_STEPS = [[0.5, 5], [0.7, 3], [0.85, 2]]; // after the bar-only x10 for barbells
+const ASSISTED = 'assisted-pull-up'; // lower displayed weight = harder, so % warm-ups would run backwards
+
+/** How warm-ups are loaded: 'barbell' | 'dumbbell' | 'step', or null (no warm-up button).
+ *  Decided by the session snapshot; old snapshots (no equip) look at the library, then fall back safely. */
+export function warmKind(snap, lib, exerciseId) {
+  if (!snap || snap.mode === 'bodyweight') return null;
+  if (exerciseId === ASSISTED) return null;
+  const src = snap.equip != null ? snap : lib ? { equip: lib.equipment, assist: !!lib.assist } : null;
+  if (src?.assist) return null;
+  if (!src) return snap.mode === 'perHand' ? 'dumbbell' : 'step'; // never assume a barbell
+  if (src.equip === '바벨' && snap.mode === 'total') return 'barbell';
+  if (src.equip === '덤벨') return 'dumbbell';
+  return 'step';
+}
+
+/** Warm-up sets for a work weight: [{ weight, reps }], lightest first, each strictly lighter than work. */
+export function warmupSets(work, kind, o) {
+  if (!(work > 0) || !kind) return [];
+  const inc = Number.isFinite(o.inc) && o.inc > 0 ? o.inc : 2.5;
+  const dbs = (o.dumbbells || []).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+  const down = (x) => {
+    if (kind === 'barbell') return L.maxLoadable(x, o.barWeight, o.plates);
+    if (kind === 'dumbbell' && dbs.length) { const l = dbs.filter((n) => n <= x + 1e-9); return l.length ? l[l.length - 1] : null; }
+    return L.floorTo(x, inc);
+  };
+  const out = [];
+  const push = (w, reps) => { if (w > 0 && w < work - 1e-9 && (!out.length || w > out[out.length - 1].weight + 1e-9)) out.push({ weight: w, reps }); };
+  if (kind === 'barbell' && o.barWeight > 0) push(o.barWeight, 10);
+  for (const [pct, reps] of WARM_STEPS) {
+    const w = down(work * pct);
+    if (kind === 'barbell' && !(w >= o.barWeight)) continue;
+    push(w, reps);
+  }
+  return out;
+}
+
+/** Put warm-ups before the first undone work set. Undone warm-ups there are replaced; done ones stay,
+ *  and no new step is added that is not heavier than them. Returns the count added, 'noWeight' or 'none'. */
+export function insertWarmups(ex, kind, settings, makeId) {
+  const wi = ex.sets.findIndex((s) => s.type === 'work' && !s.done);
+  if (wi < 0 || !(ex.sets[wi].weight > 0)) return 'noWeight';
+  const before = ex.sets.slice(0, wi), keep = before.filter((s) => !(s.type === 'warmup' && !s.done));
+  const doneTop = Math.max(0, ...before.filter((s) => s.type === 'warmup' && s.done).map((s) => s.weight || 0));
+  const plan = warmupSets(ex.sets[wi].weight, kind, { barWeight: settings.barWeight, plates: settings.plates, dumbbells: settings.dumbbells, inc: ex.snap.inc })
+    .filter((s) => s.weight > doneTop + 1e-9);
+  const removed = before.length - keep.length;
+  if (!plan.length && !removed) return 'none';
+  ex.sets.splice(0, wi, ...keep, ...plan.map((s) => newSet(makeId(), 'warmup', s.weight, s.reps, null)));
+  return plan.length || 'none';
 }
 
 export const restFor = (ex, st, warmupRest) => (Number.isFinite(st.rest) ? st.rest : st.type === 'warmup' ? Math.min(ex.snap.rest, warmupRest) : ex.snap.rest);

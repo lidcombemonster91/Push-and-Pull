@@ -261,3 +261,38 @@ test('weekStart: every day of a week maps to the same Monday 00:00 (REV-C-001)',
     assert.equal(L.weekStart(t), new Date(2026, 10, 30).getTime());
   }
 });
+
+// ---- H1 warm-up rounding ----
+const PL = [25, 20, 15, 10, 5, 2.5, 1.25];
+test('floorTo: always rounds down to the step', () => {
+  assert.equal(L.floorTo(11.9, 0.25), 11.75);
+  assert.equal(L.floorTo(12, 0.25), 12);
+  assert.equal(L.floorTo(12.2, 2.5), 10);
+  assert.equal(L.floorTo(57, 5), 55);
+});
+
+test('maxLoadable: heaviest loadable weight not above target', () => {
+  assert.equal(L.maxLoadable(56, 20, PL), 55);
+  assert.equal(L.maxLoadable(68, 20, PL), 67.5);
+  assert.equal(L.maxLoadable(40, 20, PL), 40);
+  assert.equal(L.maxLoadable(15, 20, PL), null, 'lighter than the bar');
+  assert.equal(L.maxLoadable(44, 20, [10, 6]), 44, 'greedy would give 40');
+  assert.equal(L.maxLoadable(23, 20, [1.3]), 22.6, 'quarter-kg units would give 22.5');
+  assert.equal(L.maxLoadable(22.6, 20, [1.304]), 20, 'plates rounded up: never exceeds target');
+});
+
+test('loadablePlates: drops junk, keeps tiny real plates, caps the list before sorting', () => {
+  assert.deepEqual(L.loadablePlates([0, -5, NaN, 1e-9, 'x', 10, 10, 5], 1000), [1000, 500]);
+  assert.deepEqual(L.loadablePlates([0.001], 1000), [1]);
+  assert.deepEqual(L.loadablePlates([30, 5], 1000), [500], 'heavier than one side target');
+  const huge = Array.from({ length: 100000 }, (_, i) => 1 + i * 0.01);
+  assert.ok(L.loadablePlates(huge, 1e9).length <= 50);
+  const w = L.maxLoadable(200, 20, huge);
+  assert.ok(w <= 200 && w >= 20);
+});
+
+test('maxLoadable: over the work budget falls back to greedy, still never above target', () => {
+  const plates = [...Array.from({ length: 23 }, (_, i) => 397 + i), 210];
+  const w = L.maxLoadable(860, 20, plates);
+  assert.ok(w <= 860 && w >= 20);
+});

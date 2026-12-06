@@ -81,3 +81,68 @@ test('closeOut: drops undone sets, empty exercise becomes skipped', () => {
   assert.equal(sess.exercises[0].sets.length, 1);
   assert.equal(sess.exercises[1].skipped, true);
 });
+
+// ---- H1 warm-up sets ----
+const ST = { barWeight: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], dumbbells: [] };
+const lib = (equipment, mode, o = {}) => ({ name: 'X', ko: 'X', mode, equipment, primary: [], inc: 2.5, ...o });
+const cfg = { sets: 3, repMin: 8, repMax: 12, rir: 2, rest: 90 };
+
+test('snapOf records equipment and assist', () => {
+  const s = R.snapOf(lib('머신', 'machine', { assist: true }), cfg);
+  assert.equal(s.equip, '머신'); assert.equal(s.assist, true);
+  assert.equal(R.snapOf(lib('바벨', 'total'), cfg).assist, false);
+});
+
+test('warmKind: by equipment from the snapshot', () => {
+  const k = (l, id = 'x') => R.warmKind(R.snapOf(l, cfg), l, id);
+  assert.equal(k(lib('바벨', 'total')), 'barbell');
+  assert.equal(k(lib('덤벨', 'total')), 'dumbbell', 'goblet squat');
+  assert.equal(k(lib('덤벨', 'perHand')), 'dumbbell');
+  assert.equal(k(lib('머신', 'machine')), 'step');
+  assert.equal(k(lib('케이블', 'machine')), 'step');
+  assert.equal(k(lib('머신', 'machine', { assist: true })), null);
+  assert.equal(k(lib('맨몸', 'bodyweight')), null);
+  // the snapshot wins over a library edited after the session started
+  const l = lib('바벨', 'total'), s = R.snapOf(l, cfg);
+  assert.equal(R.warmKind(s, { ...l, equipment: '덤벨' }, 'x'), 'barbell');
+});
+
+test('warmKind: old snapshots (no equip) fall back safely', () => {
+  const old = (mode) => ({ mode, rest: 90, inc: 2.5 });
+  assert.equal(R.warmKind(old('total'), lib('바벨', 'total'), 'x'), 'barbell', 'library still knows');
+  assert.equal(R.warmKind(old('total'), undefined, 'x'), 'step', 'unknown total is not a barbell');
+  assert.equal(R.warmKind(old('perHand'), undefined, 'x'), 'dumbbell');
+  assert.equal(R.warmKind(old('machine'), undefined, 'x'), 'step');
+  assert.equal(R.warmKind(old('machine'), undefined, 'assisted-pull-up'), null);
+  assert.equal(R.warmKind(old('machine'), lib('머신', 'machine'), 'assisted-pull-up'), null);
+  assert.equal(R.warmKind(old('bodyweight'), undefined, 'x'), null);
+});
+
+const W = (work, kind, o = {}) => R.warmupSets(work, kind, { ...ST, inc: 2.5, ...o }).map((s) => [s.weight, s.reps]);
+test('warmupSets: barbell ramp rounded to plates', () => {
+  assert.deepEqual(W(80, 'barbell'), [[20, 10], [40, 5], [55, 3], [67.5, 2]]);
+  assert.deepEqual(W(30, 'barbell'), [[20, 10], [25, 2]]);
+  assert.deepEqual(W(20, 'barbell'), [], 'bar only: nothing lighter to warm up with');
+});
+
+test('warmupSets: dumbbell and step never reach the work weight', () => {
+  for (const s of W(17, 'dumbbell', { inc: 2 })) assert.ok(s[0] < 17);
+  assert.deepEqual(W(17, 'dumbbell', { inc: 2 }), [[8, 5], [10, 3], [14, 2]]);
+  assert.deepEqual(W(20, 'dumbbell', { dumbbells: [2, 4, 6, 8, 10, 12.5, 15, 17.5, 20] }), [[10, 5], [12.5, 3], [15, 2]]);
+  assert.deepEqual(W(60, 'step', { inc: 5 }), [[30, 5], [40, 3], [50, 2]]);
+  for (const inc of [0, -1, NaN, undefined]) assert.deepEqual(W(60, 'step', { inc }), [[30, 5], [40, 3], [50, 2]], `inc ${inc} → 2.5`);
+});
+
+test('insertWarmups: needs a weight; redo replaces only undone warm-ups', () => {
+  const e = { snap: { mode: 'total', inc: 2.5 }, sets: [open(null, 8), open(null, 8)] };
+  assert.equal(R.insertWarmups(e, 'barbell', ST, makeId), 'noWeight');
+  e.sets[0].weight = 80;
+  assert.equal(R.insertWarmups(e, 'barbell', ST, makeId), 4);
+  assert.deepEqual(e.sets.map((s) => [s.type, s.weight]), [['warmup', 20], ['warmup', 40], ['warmup', 55], ['warmup', 67.5], ['work', 80], ['work', null]]);
+  e.sets[0].done = true; // did the bar set
+  e.sets[4].weight = 60;
+  assert.equal(R.insertWarmups(e, 'barbell', ST, makeId), 3, 'no second bar set: steps not above a done warm-up are skipped');
+  assert.deepEqual(e.sets.map((s) => [s.type, s.weight, s.done]), [['warmup', 20, true], ['warmup', 30, false], ['warmup', 40, false], ['warmup', 50, false], ['work', 60, false], ['work', null, false]]);
+  const light = { snap: { mode: 'total' }, sets: [open(20, 8)] };
+  assert.equal(R.insertWarmups(light, 'barbell', ST, makeId), 'none');
+});
