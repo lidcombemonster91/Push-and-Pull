@@ -30,9 +30,12 @@ for (const [f, a, z] of [['js/app.js', `const BUILD = '${v1}'`, "const BUILD = '
 // next time the user opens the app (one navigation), it should end up on the new version by itself
 await p.goto('http://localhost:4197/'); await p.waitForFunction(() => window.__pp, null, { timeout: 15000 });
 await p.waitForFunction(async () => { const r = await fetch('js/app.js'); return (await r.text()).includes("'pp-next'"); }, null, { timeout: 15000 });
-await p.waitForFunction(() => window.__pp && document.querySelector('nav, main'), null, { timeout: 15000 }); await p.waitForTimeout(1500);
-await p.evaluate(() => { window.__pp.ui.inWorkout = false; window.__pp.ui.tab = 'settings'; window.__pp.render(); });
-assert.equal(await build(), 'pp-next'); ok('after a deploy, opening the app once switches to the new version (no reinstall)');
+// The new service worker takes over and the app reloads itself once, at a moment we can't predict.
+// Instead of sleeping a fixed time, keep looking at the Settings build line until it says pp-next;
+// a look cut off by that reload ("context destroyed") just means: look again.
+const settingsBuild = async () => { try { await p.waitForFunction(() => window.__pp && document.querySelector('nav, main'), null, { timeout: 5000 }); await p.evaluate(() => { window.__pp.ui.inWorkout = false; window.__pp.ui.tab = 'settings'; window.__pp.render(); }); return await build(); } catch (_) { return null; } };
+let seen = null; for (const end = Date.now() + 15000; Date.now() < end && (seen = await settingsBuild()) !== 'pp-next';) await p.waitForTimeout(200);
+assert.equal(seen, 'pp-next'); ok('after a deploy, opening the app once switches to the new version (no reinstall)');
 assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')).sessions[0].exercises[0].sets[0].done), true); ok('workout in progress survives the update');
 await b.close(); srv.close(); fs.rmSync(site, { recursive: true, force: true });
 
