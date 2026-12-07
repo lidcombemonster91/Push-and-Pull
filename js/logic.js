@@ -313,7 +313,7 @@ export function validateBackup(o) {
   if (!d.exercises || typeof d.exercises !== 'object' || Array.isArray(d.exercises)) return '운동 라이브러리 데이터가 손상되었습니다.';
   if (!d.routines || typeof d.routines !== 'object' || Array.isArray(d.routines)) return '루틴 데이터가 손상되었습니다.';
   if (!Array.isArray(d.sessions)) return '운동 기록 데이터가 손상되었습니다.';
-  const isArr = Array.isArray, str = (v) => typeof v === 'string';
+  const isArr = Array.isArray, str = (v) => typeof v === 'string', optNum = (v) => v == null || Number.isFinite(v);
   for (const [id, e] of Object.entries(d.exercises)) {
     if (!e || !str(e.name) || !str(e.ko) || !isArr(e.primary) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)) return '운동 라이브러리 중 손상된 항목이 있습니다.';
   }
@@ -327,7 +327,10 @@ export function validateBackup(o) {
       if (!e || !e.snap || !str(e.snap.name) || !MODES[e.snap.mode] || !isArr(e.sets) || !isArr(e.snap.primary || []) || !isArr(e.snap.secondary || []) || badRir(e.snap.rir) || ['rest', 'repMin', 'repMax', 'inc'].some((k) => e.snap[k] != null && !Number.isFinite(e.snap[k]))) return '운동 기록 중 손상된 항목이 있습니다.';
       if (e.sets.some(badSet)) return '세트 기록 중 손상된 항목이 있습니다.';
     }
-    if (s.pain != null && !isArr(s.pain)) return '통증 기록이 손상되었습니다.';
+    if (s.pain != null && (!isArr(s.pain) || s.pain.some((p) => !p || !str(p.part) || !optNum(p.level) || (p.note != null && !str(p.note))))) return '통증 기록이 손상되었습니다.';
+    // pre/post/timeLimit are shown in the history detail: numbers only (or absent), so a backup can't inject markup
+    if ((s.pre != null && (typeof s.pre !== 'object' || !optNum(s.pre.condition) || !optNum(s.pre.fatigue))) || !optNum(s.timeLimit)
+      || (s.post != null && (typeof s.post !== 'object' || !optNum(s.post.satisfaction) || (s.post.note != null && !str(s.post.note))))) return '운동 기록 중 손상된 항목이 있습니다.';
   }
   return null;
 }

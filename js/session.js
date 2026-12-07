@@ -88,7 +88,8 @@ export function isPR(sessions, sess, ex, st) {
   const b = L.bestBefore(sessions, ex.exerciseId, ex.snap.mode, sess.id);
   if (!b.any) return false;
   let maxW = b.maxW, best1 = b.best1;
-  for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId) for (const s of o.sets) if (s !== st && s.done && L.isMain(s)) { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, L.e1rm(s.weight, s.reps)); }
+  // same eligibility as history (bestBefore): same exercise and mode, not skipped (IR-05); the entry being logged counts even if skipped
+  for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId && o.snap.mode === ex.snap.mode && (o === ex || !o.skipped)) for (const s of L.doneWork(o)) if (s !== st) { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, L.e1rm(s.weight, s.reps)); }
   return st.weight > maxW || L.e1rm(st.weight, st.reps) > best1;
 }
 

@@ -129,6 +129,20 @@ test('validateBackup rejects bad input', () => {
   assert.ok(L.validateBackup({ ...ok, data: { exercises: [], routines: {}, sessions: [] } }));
 });
 
+test('validateBackup: pre/post/timeLimit/pain fields shown as HTML must be numbers (IR-01)', () => {
+  const sess = (o) => ({ app: L.APP_ID, schema: 1, data: { exercises: {}, routines: {}, sessions: [{ id: 's1', startedAt: 1, status: 'done', exercises: [], ...o }] } });
+  assert.equal(L.validateBackup(sess({})), null); // old backups without these fields still import
+  assert.equal(L.validateBackup(sess({ pre: { condition: 3, fatigue: 2 }, timeLimit: 0, post: { satisfaction: 4, note: 'ok' }, pain: [{ part: '어깨', level: 2, note: '' }] })), null);
+  assert.equal(L.validateBackup(sess({ post: null, pre: {} })), null);
+  const x = '<img src=x onerror=alert(1)>';
+  assert.ok(L.validateBackup(sess({ pre: { condition: x, fatigue: 3 } })));
+  assert.ok(L.validateBackup(sess({ pre: { condition: 3, fatigue: x } })));
+  assert.ok(L.validateBackup(sess({ timeLimit: x })));
+  assert.ok(L.validateBackup(sess({ post: { satisfaction: x } })));
+  assert.ok(L.validateBackup(sess({ pain: [{ part: '어깨', level: x }] })));
+  assert.ok(L.validateBackup(sess({ pain: [{ part: 1, level: 2 }] })));
+});
+
 test('formatting helpers', () => {
   assert.equal(L.fmtTime(75), '01:15'); assert.equal(L.fmtTime(3725), '1:02:05'); assert.equal(L.fmtTime(-5), '00:00');
   assert.equal(L.fmtNum(22.50), '22.5'); assert.equal(L.fmtNum(null), '–');

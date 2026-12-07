@@ -201,9 +201,12 @@ function prevFor(ex, idx) {
   const st = ex.sets[idx];
   const rec = lastRec(ex.exerciseId, ex.snap.mode);
   if (!rec) return null;
-  const h = rec.ex, sess = rec.sess;
+  const sess = rec.sess;
   const grp = setGroup(st);
-  const list = h.sets.filter((s) => s.done && setGroup(s) === grp && s.reps > 0);
+  // main sets compare with that session's first entry (as before); drop/warm-up sets with every matching entry,
+  // because the same exercise can appear twice and the drop may be in the second one (IR-04)
+  const entries = grp === 'main' ? [rec.ex] : sess.exercises.filter((x) => x.exerciseId === ex.exerciseId && !x.skipped && x.snap.mode === ex.snap.mode);
+  const list = entries.flatMap((x) => x.sets).filter((s) => s.done && setGroup(s) === grp && s.reps > 0);
   const k = ex.sets.slice(0, idx).filter((s) => setGroup(s) === grp).length;
   const hit = list[k] || (grp === 'main' && list.length ? list[list.length - 1] : null); // more sets than last time: compare with last time's final set
   if (!hit) return null;
@@ -232,6 +235,7 @@ const itemDefaults = (ex) => ({ sets: ex.sets, repMin: ex.repMin, repMax: ex.rep
 const restFor = (ex, st) => R.restFor(ex, st, S.settings.warmupRest);
 function completeSet(ex, idx) {
   const st = ex.sets[idx], sess = active();
+  if (!st || st.done) return; // never re-complete a finished set (doneAt, PR, carry, drop transition would rerun)
   const bad = R.setInvalid(ex, st);
   if (bad) return toast(bad === 'reps' ? tr('반복수를 입력하세요') : tr('중량을 입력하세요'), 'bad');
   if (ex.snap.mode === 'bodyweight' && st.weight == null) st.weight = 0;
@@ -512,7 +516,7 @@ function timerFullHTML() {
       <div class="stepper"><button class="step" data-a="wStep" data-id="-1" aria-label="${tr('중량 감소')}">${icon('minus')}</button><span class="val"><b>${w}</b><span>kg</span></span><button class="step" data-a="wStep" data-id="1" aria-label="${tr('중량 증가')}">${icon('plus')}</button></div>
       <div class="stepper small"><button class="step" data-a="rStep" data-id="-1" aria-label="${tr('반복 감소')}">${icon('minus')}</button><span class="val"><b>${st.reps || '–'}</b><span>${tr('회')}</span></span><button class="step" data-a="rStep" data-id="1" aria-label="${tr('반복 증가')}">${icon('plus')}</button></div></div>` : ''}
     <div class="tfbtn"><button class="btn" data-a="tAdj" data-id="-15" aria-label="${tr('15초 감소')}">−15</button><button class="btn" data-a="${t.paused ? 'tResume' : 'tPause'}" aria-label="${t.paused ? tr('재개') : tr('일시정지')}">${icon(t.paused ? 'play' : 'pause')}</button><button class="btn" data-a="tAdj" data-id="15" aria-label="${tr('15초 추가')}">+15</button></div>
-    ${rem === 0 && st ? `<button class="btn primary big" data-a="complete">${tr('세트 완료')}</button>` : ''}
+    ${rem === 0 && st && !st.done ? `<button class="btn primary big" data-a="complete">${tr('세트 완료')}</button>` : ''}
   </div>`;
 }
 let lastShown = null;
@@ -595,9 +599,9 @@ function sessionDetail() {
   return `<header class="top"><button class="icon-btn" data-a="backHistory" aria-label="${tr('뒤로')}">${icon('back')}</button><h1>${esc(s.routineName)}</h1><button class="btn small danger" data-a="delSession" data-id="${esc(s.id)}">${tr('삭제')}</button></header>
   <p class="mu">${fmtDate(s.startedAt)} ${fmtClock(s.startedAt)} – ${s.endedAt ? fmtClock(s.endedAt) : ''}</p>
   <section class="week"><div><span class="big">${Math.round(t.durationSec / 60)}${tr('분')}</span><span class="mu">${tr('운동 시간')}</span></div><div><span class="big">${t.sets}</span><span class="mu">${tr('완료 세트')}</span></div><div><span class="big">${fmtVol(t.volume)}</span><span class="mu">${tr('총 볼륨')}</span></div></section>
-  ${s.pre ? `<p class="mu small">${tr('운동 전 컨디션')} ${s.pre.condition}${tr('/5 · 피로도')} ${s.pre.fatigue}/5${s.timeLimit ? ` ${tr('· 시간 제한')} ${s.timeLimit}${tr('분')}` : ''}${s.post?.satisfaction ? ` ${tr('· 만족도')} ${s.post.satisfaction}/5` : ''}</p>` : ''}
+  ${s.pre ? `<p class="mu small">${tr('운동 전 컨디션')} ${esc(s.pre.condition)}${tr('/5 · 피로도')} ${esc(s.pre.fatigue)}/5${s.timeLimit ? ` ${tr('· 시간 제한')} ${esc(s.timeLimit)}${tr('분')}` : ''}${s.post?.satisfaction ? ` ${tr('· 만족도')} ${esc(s.post.satisfaction)}/5` : ''}</p>` : ''}
   ${s.post?.note ? `<p class="note">${esc(s.post.note)}</p>` : ''}
-  ${(s.pain || []).length ? `<div class="card warn"><b>${tr('통증/불편함')}</b>${s.pain.map((p) => `<p>${esc(p.part)} ${tr('· 강도')} ${p.level}/3${p.note ? ' · ' + esc(p.note) : ''}</p>`).join('')}</div>` : ''}
+  ${(s.pain || []).length ? `<div class="card warn"><b>${tr('통증/불편함')}</b>${s.pain.map((p) => `<p>${esc(p.part)} ${tr('· 강도')} ${esc(p.level)}/3${p.note ? ' · ' + esc(p.note) : ''}</p>`).join('')}</div>` : ''}
   ${s.exercises.map((e) => `<section class="card"><h3>${snapName(e.snap)} <span class="tag">${tx(MODES[e.snap.mode])}</span></h3>${e.skipped ? tr('<p class="mu">건너뜀</p>') : `<table class="tbl"><tr><th>${tr('세트')}</th><th>${tr('중량')}</th><th>${tr('반복')}</th><th>RIR</th><th>${tr('추정 1RM')}</th></tr>${e.sets.map((st, i) => `<tr class="${esc(st.type)}"><td>${setLabel(e.sets, i)}</td><td>${fmtNum(st.weight)}kg</td><td>${st.reps}</td><td>${esc(st.rir ?? '–')}</td><td>${L.e1rm(st.weight, st.reps) ? fmtNum(L.e1rm(st.weight, st.reps)) : '–'}${L.isPRSet(st) ? ' <b class="pr">PR</b>' : ''}</td></tr>`).join('')}</table>`}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}${e.formBreak ? tr('<p class="mu small">자세 흔들림 표시됨</p>') : ''}</section>`).join('')}`;
 }
 
@@ -799,7 +803,7 @@ const SHEETS = {
   pain() {
     const s = active();
     const parts = [tr('목'), tr('어깨'), tr('팔꿈치'), tr('손목'), tr('등'), tr('허리'), tr('엉덩이'), tr('무릎'), tr('발목'), tr('기타')];
-    return `<h3>${tr('통증 · 불편함 기록')}</h3>${s.pain.map((p, i) => `<div class="row"><div><b>${esc(p.part)}</b> <span class="mu">${tr('강도')} ${p.level}/3</span><p class="mu small">${esc(p.note || '')}</p></div><button class="icon-btn" data-a="delPain" data-id="${i}" aria-label="${tr('삭제')}">${icon('x')}</button></div>`).join('')}
+    return `<h3>${tr('통증 · 불편함 기록')}</h3>${s.pain.map((p, i) => `<div class="row"><div><b>${esc(p.part)}</b> <span class="mu">${tr('강도')} ${esc(p.level)}/3</span><p class="mu small">${esc(p.note || '')}</p></div><button class="icon-btn" data-a="delPain" data-id="${i}" aria-label="${tr('삭제')}">${icon('x')}</button></div>`).join('')}
     <label class="lab">${tr('부위')}</label><div class="chips wrap">${parts.map((p) => `<button class="chip ${sheetState.pp === p ? 'on' : ''}" data-a="pickPart" data-id="${p}">${p}</button>`).join('')}</div>
     <label class="lab">${tr('강도')}</label>${chips('pickLvl', 3, sheetState.pl, [tr('약간'), tr('불편'), tr('심함')])}
     <input id="painNote" placeholder="${tr('메모 (선택) 예: 내릴 때 찌릿함')}" maxlength="120" value="${esc(sheetState.note || '')}"><button class="btn primary big" data-a="addPain">${tr('기록 추가')}</button>

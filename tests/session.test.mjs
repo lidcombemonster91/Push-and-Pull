@@ -156,6 +156,18 @@ test('H2 isPR: drop never PR; failure judged like work', () => {
   assert.equal(R.isPR(hist, sess, e, e.sets[1]), true);
 });
 
+test('isPR: today\'s competitors follow history rules — skipped entries and other modes do not count (IR-05)', () => {
+  const hist = [past('a', 1, [ex('p', [set(20, 10)])])];
+  const skipped = ex('p', [set(40, 5)], { skipped: true });
+  const other = ex('p', [set(40, 5)], { mode: 'total' });
+  const e = ex('p', [set(30, 5, { type: 'failure', rir: 0 })]);
+  const sess = { id: 'now', exercises: [skipped, other, e] };
+  assert.equal(R.isPR(hist, sess, e, e.sets[0]), true, 'skipped entry and other-mode entry do not suppress the PR');
+  const live = ex('p', [set(40, 5)]);
+  const sess2 = { id: 'now', exercises: [live, e] };
+  assert.equal(R.isPR(hist, sess2, e, e.sets[0]), false, 'a heavier set in another (not skipped) entry today still beats it');
+});
+
 test('H2 carryWeight: drop neither gives nor receives; failure does both', () => {
   const a = ex('p', [set(30, 8), open(20, 8, { type: 'drop' }), open(20, 8), open(20, 8, { type: 'failure' })]);
   R.carryWeight(a, 0);

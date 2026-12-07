@@ -156,6 +156,36 @@ const otherTab = (p, fn) => p.evaluate((src) => {
   await ctx.close();
 }
 
+// ---- "last time" for a drop row finds the drop in a second entry of the same exercise (IR-04)
+{
+  const { ctx, p } = await open();
+  const snap = { name: 'Machine Chest Press', ko: '머신 체스트 프레스', mode: 'machine', primary: ['가슴'], secondary: [], repMin: 8, repMax: 12, rir: 2, rest: 90, inc: 5 };
+  const e = (id, sets) => ({ id, exerciseId: 'machine-chest-press', skipped: false, snap, sets: sets.map(([type, weight, reps], i) => ({ id: id + i, type, weight, reps, rir: 2, done: true })) });
+  const t = Date.now() - 2 * 86400000;
+  const old = { id: 'two', status: 'done', startedAt: t, endedAt: t + 3600e3, routineName: 'H2', exercises: [e('e1', [['work', 40, 10]]), e('e2', [['drop', 30, 10]])] };
+  await start(p, ['work', 'drop'], { sessions: [old] });
+  await p.evaluate(() => window.__pp.render());
+  assert.deepEqual(await p.locator('.srow .prev').allTextContents(), ['40×10', '30×10']);
+  ok('drop row: last time\'s drop is found even in a second entry of the same exercise');
+  await ctx.close();
+}
+
+// ---- a completed set is never completed again from the full-screen timer (IR-03)
+{
+  const { ctx, p, A, act } = await open();
+  await start(p, ['work', 'work']);
+  await A('selSet', 0); await A('complete');
+  const before = (await act()).exercises[0].sets[0].doneAt;
+  await A('selSet', 0); // explicitly select the finished row
+  for (let i = 0; i < 8; i++) await p.evaluate(() => window.__pp.A.tAdj(-15)); // rest over
+  await A('openTimer');
+  assert.equal(await p.locator('#sheet [data-a="complete"]').count(), 0, 'no 세트 완료 button for a finished set');
+  await p.evaluate(() => window.__pp.A.complete());
+  assert.equal((await act()).exercises[0].sets[0].doneAt, before, 'completeSet ignores a finished set');
+  ok('finished set selected + rest over: no complete button, and complete() does not redo it');
+  await ctx.close();
+}
+
 // ---- the menu closes when another tab skips the exercise; focus goes back to the set number
 {
   const { ctx, p, A, act } = await open();
