@@ -146,3 +146,68 @@ test('insertWarmups: needs a weight; redo replaces only undone warm-ups', () => 
   const light = { snap: { mode: 'total' }, sets: [open(20, 8)] };
   assert.equal(R.insertWarmups(light, 'barbell', ST, makeId), 'none');
 });
+
+// ---- H2 drop / failure sets ----
+test('H2 isPR: drop never PR; failure judged like work', () => {
+  const hist = [past('a', 1, [ex('p', [set(20, 10)])])];
+  const e = ex('p', [set(30, 5, { type: 'drop' }), set(30, 5, { type: 'failure', rir: 0 })]);
+  const sess = { id: 'now', exercises: [e] };
+  assert.equal(R.isPR(hist, sess, e, e.sets[0]), false);
+  assert.equal(R.isPR(hist, sess, e, e.sets[1]), true);
+});
+
+test('H2 carryWeight: drop neither gives nor receives; failure does both', () => {
+  const a = ex('p', [set(30, 8), open(20, 8, { type: 'drop' }), open(20, 8), open(20, 8, { type: 'failure' })]);
+  R.carryWeight(a, 0);
+  assert.deepEqual(a.sets.map((s) => s.weight), [30, 20, 30, 30], 'work → later work/failure, not the drop');
+  const b = ex('p', [set(30, 8), set(15, 8, { type: 'drop' }), open(30, 8)]);
+  R.carryWeight(b, 1);
+  assert.equal(b.sets[2].weight, 30, 'finishing a drop does not lower the next work set');
+  const c = ex('p', [set(32.5, 6, { type: 'failure' }), open(30, 8)]);
+  R.carryWeight(c, 0);
+  assert.equal(c.sets[1].weight, 32.5);
+});
+
+test('H2 insertWarmups: a first failure set is the work target', () => {
+  const e = { snap: { mode: 'total', inc: 2.5 }, sets: [open(80, 8, { type: 'failure' })] };
+  assert.equal(R.insertWarmups(e, 'barbell', ST, makeId), 4);
+  assert.equal(e.sets[4].type, 'failure');
+});
+
+test('H2 afterSet: next set is an undone drop → no rest, select it (before superset rules)', () => {
+  const a = ex('a', [set(20, 8), open(15, 8, { type: 'drop' }), open(20, 8)]);
+  assert.deepEqual(R.afterSet({ exercises: [a] }, a, 0), { rest: false, next: -1, superset: false, select: 1 });
+  const s1 = ex('s1', [set(20, 8), open(15, 8, { type: 'drop' })], { link: true }), s2 = ex('s2', [open(10, 8)]);
+  assert.deepEqual(R.afterSet({ exercises: [s1, s2] }, s1, 0), { rest: false, next: -1, superset: false, select: 1 });
+  const done = ex('d', [set(20, 8), set(15, 8, { type: 'drop' })]);
+  assert.deepEqual(R.afterSet({ exercises: [done] }, done, 0).select, undefined, 'a finished drop is not re-selected');
+});
+
+test('H2 afterSet: after the last drop the existing rules apply', () => {
+  const a = ex('a', [set(20, 8), set(15, 8, { type: 'drop' }), open(20, 8)], { link: true }), b = ex('b', [open(10, 8)]);
+  const ss = { exercises: [a, b] };
+  assert.deepEqual(R.afterSet(ss, a, 1), { rest: false, next: 1, superset: true }, 'superset first side → partner, no rest');
+  const c = ex('c', [open(20, 8)], { link: true }), d = ex('d', [set(20, 8), set(15, 8, { type: 'drop' }), open(20, 8)]);
+  assert.deepEqual(R.afterSet({ exercises: [c, d] }, d, 1), { rest: true, next: 0, superset: false }, 'second side → partner with rest');
+  const e = ex('e', [set(20, 8), set(15, 8, { type: 'drop' }), open(20, 8)]);
+  assert.deepEqual(R.afterSet({ exercises: [e] }, e, 1), { rest: true, next: -1, superset: false }, 'no superset → rest');
+});
+
+test('H2 setType: done sets blocked; failure forces RIR 0, leaving it restores the target RIR', () => {
+  const e = ex('p', [set(20, 8), open(20, 8, { rir: 3 })]);
+  assert.equal(R.setType(e, 0, 'drop'), 'done');
+  assert.equal(e.sets[0].type, 'work');
+  assert.equal(R.setType(e, 1, 'failure'), true);
+  assert.deepEqual([e.sets[1].type, e.sets[1].rir], ['failure', 0]);
+  assert.equal(R.setType(e, 1, 'drop'), true);
+  assert.deepEqual([e.sets[1].type, e.sets[1].rir], ['drop', 2], 'back to snap.rir');
+  assert.equal(R.setType(e, 1, 'warmup'), true);
+  assert.equal(e.sets[1].rir, 2, 'only leaving failure resets RIR');
+  assert.equal(R.setType(e, 1, 'bogus'), false);
+});
+
+test('H2 setType: a PR mark is dropped when an undone set stops being a main set', () => {
+  const e = ex('p', [open(20, 8, { pr: true }), open(20, 8, { pr: true })]);
+  R.setType(e, 0, 'drop'); R.setType(e, 1, 'failure');
+  assert.equal(e.sets[0].pr, undefined); assert.equal(e.sets[1].pr, true);
+});

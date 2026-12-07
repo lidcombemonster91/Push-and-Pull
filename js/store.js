@@ -1,5 +1,5 @@
 import { DEFAULT_EXERCISES, DEFAULT_ROUTINES } from './data.js';
-import { APP_ID, SCHEMA, validateBackup, normGoal } from './logic.js';
+import { APP_ID, SCHEMA, validateBackup, normGoal, normalizeSets } from './logic.js';
 
 const KEY = 'pp:v1';
 const DB_DEFAULT = Array.from({ length: 20 }, (_, i) => (i + 1) * 2); // 2..40 kg, editable in Settings
@@ -93,6 +93,9 @@ const ABS_ALTS = ['cable-crunch', 'hanging-leg-raise', 'ab-wheel-rollout', 'reve
 // One-time additions for people who installed an earlier version (deleted items are not re-added later).
 function migrate() {
   S.meta ||= {};
+  // H2: in memory only, never saved by itself (two tabs could overwrite each other); the next real save carries it.
+  // First, so a save made by a migration below already holds clean data.
+  normalizeSets(S);
   if (!S.meta.absV11) {
     for (const id of ['hanging-leg-raise', 'ab-wheel-rollout', 'reverse-crunch']) if (!S.exercises[id]) S.exercises[id] = clone(DEFAULT_EXERCISES.find((e) => e.id === id));
     const r = DEFAULT_ROUTINES.find((x) => x.id === 'r-abs');
@@ -139,6 +142,8 @@ export function importJSON(text) {
   if (err) return err;
   try { localStorage.setItem(KEY + ':before-restore', JSON.stringify(S)); } catch (_) {}
   adopt(clone(o.data));
+  normalizeSets(S); // before restoreDefaults(), which saves (H2-20)
+  S.meta ||= {}; S.meta.restoreId = uid(); // every restore is a new generation: an open set-type menu in another tab closes (H2-R09)
   if (!Object.keys(S.exercises).length) restoreDefaults();
   migrate(); // an older backup gets the same one-time additions now, not only after the next app start
   return save() ? null : '저장 공간이 부족해 복원에 실패했습니다.';

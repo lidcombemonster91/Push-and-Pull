@@ -10,7 +10,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v25'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v26'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -192,14 +192,20 @@ function selectedSet(ex) {
   const i = ex.sets.findIndex((s) => !s.done);
   return i >= 0 ? i : -1;
 }
+// H2 set types: label in the set column, name in the panel / timer, and the "last time" comparison group
+const setGroup = (s) => (L.isMain(s) ? 'main' : s.type);
+const TYPE_LETTER = { warmup: 'W', drop: 'D', failure: 'F' };
+const setLabel = (sets, i) => TYPE_LETTER[sets[i].type] || sets.slice(0, i + 1).filter((s) => s.type === 'work').length;
+const setName = (sets, i) => ({ warmup: tr('워밍업 세트'), drop: tr('드롭 세트'), failure: tr('실패 세트') })[sets[i].type] || `${tr('세트')} ${setLabel(sets, i)}`;
 function prevFor(ex, idx) {
   const st = ex.sets[idx];
   const rec = lastRec(ex.exerciseId, ex.snap.mode);
   if (!rec) return null;
   const h = rec.ex, sess = rec.sess;
-  const list = h.sets.filter((s) => s.done && s.type === st.type && s.reps > 0);
-  const k = ex.sets.slice(0, idx).filter((s) => s.type === st.type).length;
-  const hit = list[k] || (st.type === 'work' && list.length ? list[list.length - 1] : null); // more sets than last time: compare with last time's final set
+  const grp = setGroup(st);
+  const list = h.sets.filter((s) => s.done && setGroup(s) === grp && s.reps > 0);
+  const k = ex.sets.slice(0, idx).filter((s) => setGroup(s) === grp).length;
+  const hit = list[k] || (grp === 'main' && list.length ? list[list.length - 1] : null); // more sets than last time: compare with last time's final set
   if (!hit) return null;
   return { ...hit, date: `${new Date(sess.startedAt).getMonth() + 1}/${new Date(sess.startedAt).getDate()}` };
 }
@@ -234,7 +240,13 @@ function completeSet(ex, idx) {
   if (st.pr) { toast(tr('개인 최고 기록 달성!'), 'pr'); buzz([40, 60, 40]); }
   R.carryWeight(ex, idx);
   const sess2 = active(), i = sess2.exercises.indexOf(ex);
-  const go = R.afterSet(sess2, ex);
+  const go = R.afterSet(sess2, ex, idx);
+  if (go.select != null) { // a drop set straight after: no rest, and an earlier countdown must not ring during it
+    S.timer = null;
+    if (ui.sheet?.type === 'timer') ui.sheet = null;
+    ui.setIdx = go.select; ui.focusPanel = true;
+    save(); render(); return;
+  }
   if (go.rest) timer.start(restFor(ex, st), nm(ex.snap), false);
   if (go.next >= 0) sess2.curEx = go.next;
   if (go.superset) toast(tr('슈퍼세트 · 바로 다음 운동으로'));
@@ -281,10 +293,27 @@ function applyTheme() {
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', lit ? 'light' : 'dark');
 }
 
+// The set-type sheet remembers session / exercise / set ids. Find that set again (another tab may have changed the
+// workout); exactly one match, still undone, on the current exercise → keep the sheet and point the selection at it.
+function typeTarget() {
+  const sh = ui.sheet, s = active();
+  if (sh?.type !== 'setType' || !s || s.id !== sh.sessId || (S.meta?.restoreId ?? null) !== sh.gen) return null;
+  const ex = cur(); if (!ex || ex.skipped || ex.id !== sh.exId || s.exercises.filter((e) => e.id === sh.exId).length !== 1) return null;
+  const hits = ex.sets.flatMap((st, idx) => (st.id === sh.setId ? [idx] : []));
+  return hits.length === 1 ? { ex, idx: hits[0], st: ex.sets[hits[0]] } : null;
+}
+function reconcileTypeSheet() {
+  if (ui.sheet?.type !== 'setType') return;
+  const t = typeTarget();
+  if (t && !t.st.done && ui.inWorkout) ui.setIdx = t.idx;
+  else { ui.sheet = null; ui.setIdx = null; }
+}
+
 function render() {
   applyTheme();
   const sc = document.querySelector('main')?.scrollTop || 0;
   if (ui.sheet?.type === 'timer' && !timerOpenable()) ui.sheet = null; // workout/timer gone (e.g. finished in another tab)
+  reconcileTypeSheet();
   // start sheet no longer valid: the routine was deleted or a workout started in another tab (REV-B-001/002)
   if (ui.startDraft && (!S.routines[ui.startDraft.rid] || active())) { ui.sheet = null; ui.startDraft = null; ui.pickCtx = null; ui.parentEx = null; }
   let body;
@@ -384,7 +413,7 @@ function workoutView() {
   <div class="strip" role="tablist"><button class="chip lst" data-a="openExList" aria-label="${tr('운동 목록 · 순서 변경 · 추가')}">${icon('list')}</button>${s.exercises.map((e, i) => { const d = e.sets.filter((x) => x.done).length; const cls = e.skipped ? 'skip' : d === e.sets.length && d ? 'full' : d ? 'part' : ''; return `<button class="chip ${i === ci ? 'on' : ''} ${cls} ${e.link ? 'lnk' : ''}" data-a="selEx" data-id="${i}" aria-label="${i + 1}. ${esc(nm(e.snap))}">${i + 1}</button>`; }).join('')}</div>
   <section class="ex">
     <div class="exhead"><h2>${snapName(ex.snap)}</h2>
-      <p class="target">${ex.snap.primary.map((m) => esc(tx(m))).join(', ')}${ex.snap.secondary.length ? `<span class="dim"> +${ex.snap.secondary.map((m) => esc(tx(m))).join(', ')}</span>` : ''} · ${ex.sets.filter((x) => x.type === 'work').length}×${range(ex.snap)}${tr('회 · 휴식')} ${ex.snap.rest}${tr('초')} <span class="tag">${tx(MODES[ex.snap.mode])}</span></p></div>
+      <p class="target">${ex.snap.primary.map((m) => esc(tx(m))).join(', ')}${ex.snap.secondary.length ? `<span class="dim"> +${ex.snap.secondary.map((m) => esc(tx(m))).join(', ')}</span>` : ''} · ${ex.sets.filter(L.isMain).length}×${range(ex.snap)}${tr('회 · 휴식')} ${esc(ex.snap.rest)}${tr('초')} <span class="tag">${tx(MODES[ex.snap.mode])}</span></p></div>
     ${ex.skipped ? `<div class="card center"><p class="mu">${tr('이 운동은 건너뛰었습니다.')}</p><button class="btn" data-a="unskip">${tr('건너뛰기 취소')}</button></div>` : `
     ${sug && (sug.type === 'increase' || sug.type === 'reduce') ? `<div class="sug ${sug.type}"><div><b>${sug.type === 'increase' ? tr('증량 제안') : tr('중량 조정 제안')}</b><p>${esc(sugMsg(sug))}</p></div><button class="btn small" data-a="applySug">${ex.sugApplied ? tr('적용됨') : tr('적용')}</button></div>` : ''}
     ${sel >= 0 ? setPanel(ex, sel) : `<div class="card center"><p><b>${tr('모든 세트 완료')}</b></p>${s.exercises.some((e, i) => i > ci && !e.skipped && e.sets.some((x) => !x.done)) ? tr('<button class="btn primary big" data-a="nextEx">다음 운동</button>') : tr('<button class="btn primary big" data-a="openFinish">운동 마무리</button>') + addonButtons(s)}</div>`}
@@ -394,7 +423,6 @@ function workoutView() {
     <div class="tools">
       <button class="btn" data-a="addSet">${icon('plus')} ${tr('세트')}</button>
       <button class="btn" data-a="delSet" ${ex.sets.length < 2 ? 'disabled' : ''}>${icon('minus')} ${tr('세트')}</button>
-      <button class="btn ${sel >= 0 && ex.sets[sel].type === 'warmup' ? 'on' : ''}" data-a="toggleWarm" ${sel < 0 ? 'disabled' : ''}>${tr('워밍업')}</button>
       ${R.warmKind(ex.snap, S.exercises[ex.exerciseId], ex.exerciseId) ? `<button class="btn" data-a="calcWarm">${tr('워밍업 계산')}</button>` : ''}
       <button class="btn" data-a="skipEx">${tr('건너뛰기')}</button></div>`}
     <details class="acc" ${ui.guideOpen ? 'open' : ''} data-i="guide"><summary>${tr('자세 가이드')}</summary>${lib ? guideHTML(lib) : tr('<p class="mu">운동 정보가 삭제되었습니다.</p>')}</details>
@@ -420,16 +448,15 @@ function guideHTML(e) {
   return `<dl class="guide">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}${alts.length ? `<dt>${tr('대체 운동')}</dt><dd>${alts.map((a) => esc(nm(a))).join(' · ')}</dd>` : ''}</dl>`;
 }
 
-const setCur = (st) => `${st.weight != null ? `${fmtNum(st.weight)}<i>kg</i>` : '<i>–</i>'} × ${st.reps || '–'}${st.rir != null ? `<i> @${st.rir}</i>` : ''}`;
+const setCur = (st) => `${st.weight != null ? `${fmtNum(st.weight)}<i>kg</i>` : '<i>–</i>'} × ${st.reps || '–'}${st.rir != null ? `<i> @${esc(st.rir)}</i>` : ''}`;
 function setRow(ex, st, i, sel) {
   const p = prevFor(ex, i);
-  const wi = ex.sets.slice(0, i).filter((s) => s.type === 'work').length + 1;
-  const label = st.type === 'warmup' ? 'W' : wi;
-    return `<button class="srow ${st.done ? 'done' : ''} ${i === sel ? 'sel' : ''} ${st.type}" data-a="selSet" data-id="${i}">
-    <span class="sn">${label}</span>
-    <span class="prev">${p ? `${fmtNum(p.weight)}×${p.reps}` : '–'}</span>
+  // two buttons side by side (a button cannot hold another): the set number opens the type menu, the rest selects the set
+  return `<div class="srow ${st.done ? 'done' : ''} ${i === sel ? 'sel' : ''} ${esc(st.type)}" role="listitem">
+    <button class="sn" data-a="setType" data-id="${i}" aria-label="${esc(setName(ex.sets, i))} · ${tr('세트 종류')}">${setLabel(ex.sets, i)}</button>
+    <button class="srest" data-a="selSet" data-id="${i}"><span class="prev">${p ? `${fmtNum(p.weight)}×${p.reps}` : '–'}</span>
     <span class="cur">${setCur(st)}</span>
-    <span class="ck">${st.done ? (st.pr ? 'PR' : icon('check')) : ''}</span></button>`;
+    <span class="ck">${st.done ? (L.isPRSet(st) ? 'PR' : icon('check')) : ''}</span></button></div>`;
 }
 
 function setPanel(ex, idx) {
@@ -442,7 +469,7 @@ function setPanel(ex, idx) {
       : `<button class="last" data-a="useLast" aria-label="${tr('지난번 무게')} ${fmtNum(p.weight)}kg ${p.reps}${tr('회 적용')}"><span>${tr('지난번')}</span><b>${fmtNum(p.weight)}kg × ${p.reps}${tr('회')}</b><em>${tr('탭해서 적용')}</em></button>`)
       : `<div class="last none" title="${tr('오늘 무게가 다음 기준이 돼요')}"><span>${tr('지난번')}</span><b>${tr('기록 없음')}</b></div>`;
   return `<div class="panel">
-    <div class="phead"><div class="pl">${st.type === 'warmup' ? tr('워밍업 세트') : `${tr('세트')} ${ex.sets.slice(0, idx + 1).filter((s) => s.type === 'work').length}`}${p?.date ? `<small class="mu">${tr('· 지난번')} ${p.date}</small>` : ''}</div>${lastHTML}</div>
+    <div class="phead"><div class="pl">${setName(ex.sets, idx)}${p?.date ? `<small class="mu">${tr('· 지난번')} ${p.date}</small>` : ''}</div>${lastHTML}</div>
     <div class="duo">
       <div class="stepper"><button class="step" data-a="wStep" data-id="-1" aria-label="${tr('중량 감소')}">${icon('minus')}</button>
         <label class="val"><input data-c="wInput" inputmode="decimal" value="${st.weight != null ? fmtNum(st.weight) : ''}" placeholder="${bw ? '0' : '–'}" aria-label="${tr('중량 kg')}"><span>kg · ${tx(MODES[ex.snap.mode])}</span></label>
@@ -452,8 +479,8 @@ function setPanel(ex, idx) {
         <button class="step" data-a="rStep" data-id="1" aria-label="${tr('반복 증가')}">${icon('plus')}</button></div>
     </div>
     ${ladderOf(ex) ? `<div class="ladder" id="ladder" role="listbox" aria-label="${tr('보유 덤벨 무게 선택')}">${[...new Set(ladderOf(ex))].sort((a, b) => a - b).map((w) => `<button class="chip ${st.weight === w ? 'on' : ''}" data-a="pickW" data-id="${w}" role="option" aria-selected="${st.weight === w}">${fmtNum(w)}</button>`).join('')}</div>` : ''}
-    <div class="rir"><span class="rirlab">RIR<small>${tr('여유 반복')}</small></span>${[0, 1, 2, 3, 4].map((v) => `<button class="chip ${st.rir === v ? 'on' : ''}" data-a="setRir" data-id="${v}">${v === 4 ? '4+' : v}</button>`).join('')}</div>
-    ${st.done ? `<button class="btn big" data-a="uncomplete">${tr('완료 취소')}</button>` : `<div class="restrow"><span class="mu">${tr('이 세트 휴식')}</span><button class="chip" data-a="restAdj" data-id="-15" aria-label="${tr('휴식 15초 감소')}">−15</button><b>${restFor(ex, st)}${tr('초')}</b><button class="chip" data-a="restAdj" data-id="15" aria-label="${tr('휴식 15초 증가')}">+15</button></div><button class="btn primary big" data-a="complete">${ex.link || active().exercises[active().exercises.indexOf(ex) - 1]?.link ? tr('세트 완료 · 슈퍼세트') : tr('세트 완료')}</button>`}
+    ${st.type === 'failure' ? `<div class="rir"><span class="rirlab">RIR<small>${tr('여유 반복')}</small></span><span class="rirfail">${tr('실패 · RIR 0')}</span></div>` : `<div class="rir"><span class="rirlab">RIR<small>${tr('여유 반복')}</small></span>${[0, 1, 2, 3, 4].map((v) => `<button class="chip ${st.rir === v ? 'on' : ''}" data-a="setRir" data-id="${v}">${v === 4 ? '4+' : v}</button>`).join('')}</div>`}
+    ${st.done ? `<button class="btn big" data-a="uncomplete">${tr('완료 취소')}</button>` : `<div class="restrow"><span class="mu">${tr('이 세트 휴식')}</span><button class="chip" data-a="restAdj" data-id="-15" aria-label="${tr('휴식 15초 감소')}">−15</button><b>${esc(restFor(ex, st))}${tr('초')}</b><button class="chip" data-a="restAdj" data-id="15" aria-label="${tr('휴식 15초 증가')}">+15</button></div><button class="btn primary big" data-a="complete">${ex.link || active().exercises[active().exercises.indexOf(ex) - 1]?.link ? tr('세트 완료 · 슈퍼세트') : tr('세트 완료')}</button>`}
     </div>`;
 }
 
@@ -476,7 +503,7 @@ const timerOpenable = () => !!(ui.inWorkout && active() && S.timer);
 // and once the rest is over a "세트 완료" button so the workout can go on from here.
 function timerFullHTML() {
   const t = S.timer, rem = timer.remaining(), ex = cur(), sel = selectedSet(ex), st = sel >= 0 && !ex.skipped ? ex.sets[sel] : null;
-  const setNo = st ? (st.type === 'warmup' ? tr('워밍업 세트') : `${tr('세트')} ${ex.sets.slice(0, sel + 1).filter((s) => s.type === 'work').length}`) : tr('모든 세트 완료');
+  const setNo = st ? setName(ex.sets, sel) : tr('모든 세트 완료');
   const w = st ? (st.weight != null ? fmtNum(st.weight) : '–') : '';
   return `<div class="tfull ${rem === 0 ? 'end' : ''}">
     <h3>${snapName(ex.snap)}</h3><p class="mu tnext">${tr('다음')} · ${setNo}</p>
@@ -533,7 +560,7 @@ function routineEditor(r) {
   <label class="field">${tr('설명')}<input data-c="rDesc" value="${esc(tx(r.desc || ''))}" maxlength="60"></label>
   <label class="check"><input type="checkbox" data-c="rAddon" ${r.addon ? 'checked' : ''}> ${tr('추가 세션')} <span class="mu small">${tr('(다른 운동 끝에 붙여서 하는 루틴 · 순서 로테이션에서 제외)')}</span></label>
   <h2>${tr('운동')} ${r.items.length}${tr('개')} <span class="mu small">${tr('· 약')} ${Math.round(L.estimateSec(r.items) / 60)}${tr('분')}</span></h2>
-  <div class="list grp">${r.items.map((it, i) => { const e = S.exercises[it.exerciseId]; return `<div class="row item"><div class="grow" data-a="editItem" data-id="${i}"><b>${e ? exName(e) : tr('삭제된 운동')}</b><p class="mu">${it.sets} × ${it.repMin}~${it.repMax}${tr('회 · RIR')} ${it.rir} ${tr('· 휴식')} ${it.rest}${tr('초')}</p></div>
+  <div class="list grp">${r.items.map((it, i) => { const e = S.exercises[it.exerciseId]; return `<div class="row item"><div class="grow" data-a="editItem" data-id="${i}"><b>${e ? exName(e) : tr('삭제된 운동')}</b><p class="mu">${it.sets} × ${it.repMin}~${it.repMax}${tr('회 · RIR')} ${esc(it.rir)} ${tr('· 휴식')} ${it.rest}${tr('초')}</p></div>
     <div class="mv"><button data-a="itemUp" data-id="${i}" ${i === 0 ? 'disabled' : ''} aria-label="${tr('위로')}">${icon('up')}</button><button data-a="itemDown" data-id="${i}" ${i === r.items.length - 1 ? 'disabled' : ''} aria-label="${tr('아래로')}">${icon('down')}</button><button data-a="itemDel" data-id="${i}" aria-label="${tr('삭제')}">${icon('x')}</button></div></div>`; }).join('') || tr('<p class="empty">운동을 추가하세요.</p>')}</div>
   <button class="btn primary big" data-a="addToRoutine">${icon('plus')} ${tr('운동 추가')}</button>
   <p class="mu small center">${tr('루틴을 수정해도 이미 저장된 운동 기록은 바뀌지 않습니다.')}</p>`;
@@ -571,7 +598,7 @@ function sessionDetail() {
   ${s.pre ? `<p class="mu small">${tr('운동 전 컨디션')} ${s.pre.condition}${tr('/5 · 피로도')} ${s.pre.fatigue}/5${s.timeLimit ? ` ${tr('· 시간 제한')} ${s.timeLimit}${tr('분')}` : ''}${s.post?.satisfaction ? ` ${tr('· 만족도')} ${s.post.satisfaction}/5` : ''}</p>` : ''}
   ${s.post?.note ? `<p class="note">${esc(s.post.note)}</p>` : ''}
   ${(s.pain || []).length ? `<div class="card warn"><b>${tr('통증/불편함')}</b>${s.pain.map((p) => `<p>${esc(p.part)} ${tr('· 강도')} ${p.level}/3${p.note ? ' · ' + esc(p.note) : ''}</p>`).join('')}</div>` : ''}
-  ${s.exercises.map((e) => `<section class="card"><h3>${snapName(e.snap)} <span class="tag">${tx(MODES[e.snap.mode])}</span></h3>${e.skipped ? tr('<p class="mu">건너뜀</p>') : `<table class="tbl"><tr><th>${tr('세트')}</th><th>${tr('중량')}</th><th>${tr('반복')}</th><th>RIR</th><th>${tr('추정 1RM')}</th></tr>${e.sets.map((st, i) => `<tr class="${st.type}"><td>${st.type === 'warmup' ? 'W' : e.sets.slice(0, i + 1).filter((x) => x.type === 'work').length}</td><td>${fmtNum(st.weight)}kg</td><td>${st.reps}</td><td>${st.rir ?? '–'}</td><td>${L.e1rm(st.weight, st.reps) ? fmtNum(L.e1rm(st.weight, st.reps)) : '–'}${st.pr ? ' <b class="pr">PR</b>' : ''}</td></tr>`).join('')}</table>`}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}${e.formBreak ? tr('<p class="mu small">자세 흔들림 표시됨</p>') : ''}</section>`).join('')}`;
+  ${s.exercises.map((e) => `<section class="card"><h3>${snapName(e.snap)} <span class="tag">${tx(MODES[e.snap.mode])}</span></h3>${e.skipped ? tr('<p class="mu">건너뜀</p>') : `<table class="tbl"><tr><th>${tr('세트')}</th><th>${tr('중량')}</th><th>${tr('반복')}</th><th>RIR</th><th>${tr('추정 1RM')}</th></tr>${e.sets.map((st, i) => `<tr class="${esc(st.type)}"><td>${setLabel(e.sets, i)}</td><td>${fmtNum(st.weight)}kg</td><td>${st.reps}</td><td>${esc(st.rir ?? '–')}</td><td>${L.e1rm(st.weight, st.reps) ? fmtNum(L.e1rm(st.weight, st.reps)) : '–'}${L.isPRSet(st) ? ' <b class="pr">PR</b>' : ''}</td></tr>`).join('')}</table>`}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}${e.formBreak ? tr('<p class="mu small">자세 흔들림 표시됨</p>') : ''}</section>`).join('')}`;
 }
 
 // ================= Progress =================
@@ -607,7 +634,7 @@ function progressView() {
   const prevWk = wk[L.weekStart(Date.now()) - 7 * 86400000] || {};
   const musc = MUSCLES.filter((m) => thisWk[m] || prevWk[m]);
   const maxSets = Math.max(10, ...musc.map((m) => Math.max(thisWk[m] || 0, prevWk[m] || 0)));
-  const prs = allDone.flatMap((s) => s.exercises.flatMap((e) => e.sets.filter((x) => x.pr).map((x) => ({ s, e, x })))).slice(0, 8);
+  const prs = allDone.flatMap((s) => s.exercises.flatMap((e) => e.sets.filter(L.isPRSet).map((x) => ({ s, e, x })))).slice(0, 8);
   const best = pts.length ? { w: Math.max(...pts.map((p) => p.maxW)), r: Math.max(...pts.map((p) => p.e1rm)) } : null;
   return `<header class="top lg"><h1>Progress</h1></header>
   <div class="seg">${[['1m', tr('1개월')], ['3m', tr('3개월')], ['6m', tr('6개월')], ['all', tr('전체')]].map(([k, n]) => `<button class="${ui.period === k ? 'on' : ''}" data-a="period" data-id="${k}">${n}</button>`).join('')}</div>
@@ -683,7 +710,7 @@ function renderSheet() {
     opener = null; openerKey = null; return;
   }
   const opening = $sheet.className !== 'open';
-  if (opening) { opener = document.activeElement !== document.body ? document.activeElement : null; openerKey = sh.type === 'timer' ? '#tbar .tt' : opener?.dataset?.a ? `[data-a="${opener.dataset.a}"]` : null; }
+  if (opening) { opener = document.activeElement !== document.body ? document.activeElement : null; openerKey = sh.type === 'timer' ? '#tbar .tt' : sh.type === 'setType' ? '.srow.sel .sn' : opener?.dataset?.a ? `[data-a="${opener.dataset.a}"]` : null; }
   // remember what had focus inside the sheet so a re-render doesn't throw keyboard users out
   const fa = $sheet.contains(document.activeElement) ? document.activeElement : null;
   const key = fa ? (fa.id ? '#' + fa.id : fa.dataset?.a ? `[data-a="${fa.dataset.a}"]${fa.dataset.id != null ? `[data-id="${CSS.escape(fa.dataset.id)}"]` : ''}` : null) : null;
@@ -787,7 +814,7 @@ const SHEETS = {
     return `<h3>${e ? exName(e) : tr('삭제된 운동')}</h3>
     <div class="grid2"><label class="field">${tr('세트 수')}<input id="fSets" inputmode="numeric" value="${it.sets}"></label><label class="field">${tr('휴식(초)')}<input id="fRest" inputmode="numeric" value="${it.rest}"></label>
     <label class="field">${tr('반복 최소')}<input id="fMin" inputmode="numeric" value="${it.repMin}"></label><label class="field">${tr('반복 최대')}<input id="fMax" inputmode="numeric" value="${it.repMax}"></label>
-    <label class="field">${tr('목표 RIR')}<input id="fRir" inputmode="numeric" value="${it.rir}"></label></div>
+    <label class="field">${tr('목표 RIR')}<input id="fRir" inputmode="numeric" value="${esc(it.rir)}"></label></div>
     <button class="btn primary big" data-a="saveItem">${tr('저장')}</button>
     <div class="tools"><button class="btn" data-a="replaceItem">${icon('swap')} ${tr('운동 교체')}</button>${e ? tr('<button class="btn" data-a="editExFromItem">운동 정보 편집</button>') : ''}</div>`;
   },
@@ -804,7 +831,7 @@ const SHEETS = {
     <label class="lab">${tr('주요 근육')}</label>${mus('xP', e.primary)}<label class="lab">${tr('보조 근육')}</label>${mus('xS', e.secondary)}
     <div class="grid2"><label class="field">${tr('기본 세트')}<input id="xSets" inputmode="numeric" value="${e.sets}"></label><label class="field">${tr('휴식(초)')}<input id="xRest" inputmode="numeric" value="${e.rest}"></label>
     <label class="field">${tr('반복 최소')}<input id="xMin" inputmode="numeric" value="${e.repMin}"></label><label class="field">${tr('반복 최대')}<input id="xMax" inputmode="numeric" value="${e.repMax}"></label>
-    <label class="field">${tr('목표 RIR')}<input id="xRir" inputmode="numeric" value="${e.rir}"></label><label class="field">${tr('증량 단위(kg)')}<input id="xInc" inputmode="decimal" value="${e.inc}"></label></div>
+    <label class="field">${tr('목표 RIR')}<input id="xRir" inputmode="numeric" value="${esc(e.rir)}"></label><label class="field">${tr('증량 단위(kg)')}<input id="xInc" inputmode="decimal" value="${e.inc}"></label></div>
     <label class="field">${tr('증량 제안 방식')}${sel('xRule', Object.entries(L.RULES).map(([k, v]) => [k, tx(v)]), e.rule || 'strict')}</label>
     ${[['xSetup', tr('기구 세팅 방법'), 'setup'], ['xForm', tr('올바른 자세'), 'form'], ['xBreath', tr('호흡법'), 'breath'], ['xTempo', tr('반복 속도'), 'tempo'], ['xMis', tr('자주 발생하는 실수'), 'mistakes']].map(([id, n, k]) => `<label class="field">${n}<textarea id="${id}" rows="2">${esc(guideText(e, k) || '')}</textarea></label>`).join('')}
     <label class="lab">${tr('대체 운동')}</label><div class="chips wrap">${(e.alts || []).map((id) => `<button type="button" class="chip on" data-a="rmAlt" data-id="${esc(id)}">${esc(S.exercises[id] ? nm(S.exercises[id]) : id)} ✕</button>`).join('')}<button type="button" class="chip" data-a="addAlt">${icon('plus')}</button></div>
@@ -813,6 +840,11 @@ const SHEETS = {
   saveFail(sh) {
     return `<h3>${tr('저장하지 못했어요')}</h3><p class="mu">${tr('기기 저장 공간이 부족하거나 브라우저가 저장을 막았습니다. 운동은')} <b>${tr('종료되지 않았고')}</b> ${tr('지금까지의 기록은 화면에 그대로 있어요.')}</p>
     <button class="btn primary big" data-a="exportJson">${tr('JSON 백업 내보내기 (권장)')}</button><button class="btn big" data-a="retryFinish">${tr('다시 저장 시도')}</button><button class="btn big" data-a="closeSheet">${tr('운동 계속하기')}</button>`;
+  },
+  setType(sh) {
+    const t = typeTarget(), cur = t?.st.type;
+    const opt = [['work', tr('일반'), ''], ['warmup', tr('워밍업'), 'W'], ['drop', tr('드롭'), 'D'], ['failure', tr('실패'), 'F']];
+    return `<h3>${tr('세트 종류')}</h3><div class="list grp">${opt.map(([k, n, l]) => `<button class="row ${cur === k ? 'on' : ''}" data-a="pickType" data-id="${k}" aria-pressed="${cur === k}"><b>${n}</b><span class="mu">${l}</span></button>`).join('')}</div>`;
   },
   confirm(sh) {
     return `<h3>${esc(sh.title)}</h3><p class="mu">${esc(sh.msg)}</p><button class="btn big ${sh.danger ? 'danger' : 'primary'}" data-a="confirmOk">${esc(sh.ok || tr('확인'))}</button><button class="btn big" data-a="closeSheet">${tr('취소')}</button>`;
@@ -870,7 +902,7 @@ function pickerReturn(exId) {
 function replaceCurrent(newId) {
   const s = active(), i = s.curEx, old = s.exercises[i], ex = S.exercises[newId];
   if (!ex) return;
-  const fresh = buildExercise(newId, { ...itemDefaults(ex), sets: old.sets.filter((x) => x.type === 'work').length || ex.sets });
+  const fresh = buildExercise(newId, { ...itemDefaults(ex), sets: old.sets.filter(L.isMain).length || ex.sets });
   if (old.sets.some((x) => x.done)) { old.link = false; s.exercises.splice(i + 1, 0, fresh); s.curEx = i + 1; fresh.replacedFrom = old.exerciseId; }
   else { s.exercises[i] = fresh; fresh.replacedFrom = old.exerciseId; }
   ui.setIdx = null; closeSheet(); save(); render(); toast(EN ? `Switched to ${nm(ex)}` : `${ex.ko}(으)로 변경`);
@@ -937,12 +969,16 @@ const A = {
   },
   pickW: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.weight = +id; st.touched = true; save(); render(); },
   rStep: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.reps = clamp((st.reps || 0) + +id, 0, 100); save(); render(); },
-  setRir: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.rir = +id; save(); render(); },
+  setRir: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; if (!st || st.type === 'failure') return; st.rir = +id; save(); render(); },
   complete: () => { const ex = cur(); completeSet(ex, selectedSet(ex)); },
   restAdj: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.rest = clamp(restFor(ex, st) + +id, 0, 900); save(); render(); },
   linkEx: (id) => { const s = active(), i = +id; if (s.exercises[i + 1]) { s.exercises[i].link = !s.exercises[i].link; if (s.exercises[i].link && s.exercises[i + 1]) s.exercises[i + 1].link = false; if (s.exercises[i].link && s.exercises[i - 1]) s.exercises[i - 1].link = false; save(); renderSheet(); render(); } },
   uncomplete: () => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.done = false; st.pr = false; delete st.doneAt; save(); render(); },
-  addSet: () => { const ex = cur(), l = ex.sets[ex.sets.length - 1]; ex.sets.push(newSet('work', l ? l.weight : null, l ? l.reps : ex.snap.repMin, l ? l.rir : ex.snap.rir)); ui.setIdx = ex.sets.length - 1; save(); render(); },
+  addSet: () => { // copies the last main set: never a drop's lighter weight, never a failure's forced RIR 0
+    const ex = cur(), l = ex.sets.filter(L.isMain).at(-1);
+    ex.sets.push(newSet('work', l ? l.weight : null, l ? l.reps : ex.snap.repMin, l && l.type !== 'failure' ? l.rir : ex.snap.rir));
+    ui.setIdx = ex.sets.length - 1; save(); render();
+  },
   delSet: () => {
     const ex = cur(); if (ex.sets.length < 2) return;
     const i = selectedSet(ex) >= 0 ? selectedSet(ex) : ex.sets.length - 1;
@@ -958,13 +994,26 @@ const A = {
     ui.setIdx = ex.sets.findIndex((s) => s.type === 'warmup' && !s.done);
     save(); render(); toast(tr('워밍업 {n}세트 추가', { n: r }));
   },
-  toggleWarm: () => { const ex = cur(), st = ex.sets[selectedSet(ex)]; if (st.done) return toast(tr('완료 취소 후 변경하세요'), 'bad'); st.type = st.type === 'warmup' ? 'work' : 'warmup'; save(); render(); },
+  setType: (id) => { // tap on a set number: select it and open the type menu (bound to ids, not to the row's index)
+    const ex = cur(), st = ex.sets[+id]; if (!st) return;
+    ui.setIdx = +id; ui.focusPanel = true;
+    if (st.done) { render(); return toast(tr('완료 취소 후 변경하세요'), 'bad'); }
+    ui.sheet = { type: 'setType', sessId: active().id, exId: ex.id, setId: st.id, gen: S.meta?.restoreId ?? null };
+    render(); // render() draws the sheet too
+  },
+  pickType: (type) => {
+    const t = typeTarget();
+    if (!t || t.st.done) { ui.sheet = null; ui.setIdx = null; render(); return; }
+    ui.setIdx = t.idx;
+    R.setType(t.ex, t.idx, type);
+    ui.sheet = null; save(); render();
+  },
   applySug: () => {
     const ex = cur(), sug = suggestionFor(ex); if (!sug || (sug.type !== 'increase' && sug.type !== 'reduce')) return;
     const h = lastHist(ex.exerciseId, ex.snap.mode)[0], pw = L.doneWork(h);
     let k = 0;
     const lad = ladderOf(ex);
-    for (const st of ex.sets) if (st.type === 'work') {
+    for (const st of ex.sets) if (L.isMain(st)) {
       if (!st.done) {
         const base = pw[Math.min(k, pw.length - 1)].weight;
         const nw = lad ? L.ladderStep(lad, base, sug.delta > 0 ? 1 : -1) : null;

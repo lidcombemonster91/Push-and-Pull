@@ -104,7 +104,12 @@ input.mini { width: 80px; text-align: right; flex: none; } input.mid { width: 55
 .nohist { margin: 8px 0; }
 .sets { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .srow { display: grid; grid-template-columns: 30px 70px 1fr 34px; align-items: center; gap: 8px; background: var(--s1); border-radius: 14px; padding: 0 12px; min-height: 46px; text-align: left; border: 1.5px solid transparent; font-variant-numeric: tabular-nums; }
-.srow .sn { font-weight: 750; font-size: 17px; color: var(--mu); } .srow.warmup .sn { color: var(--amber); }
+.srow .sn { font-weight: 750; font-size: 17px; color: var(--mu); align-self: stretch; text-align: left; } .srow.warmup .sn { color: var(--amber); }
+.srow.drop .sn { color: var(--tx); } .srow.failure .sn { color: var(--bad); }
+/* H2: the row holds two buttons (set number → type menu, rest → select), laid out on the same columns as before */
+.srow > .srest { grid-column: 2 / -1; display: grid; grid-template-columns: 70px 1fr 34px; align-items: center; gap: 8px; align-self: stretch; text-align: left; }
+.sets .srow .sn:focus-visible, .sets .srow .srest:focus-visible { outline-offset: -3px; }
+.list.grp > .row.on b { color: var(--amber); }
 .srow .prev { color: var(--dim); font-size: 13px; } .srow .cur { font-weight: 650; } .srow .cur i { font-style: normal; font-weight: 450; color: var(--mu); font-size: 12px; }
 .srow.sel { border-color: var(--tx); } .srow.done { background: #12201c; } .srow.done .sn, .srow.done .ck { color: var(--ok); } .srow .ck { text-align: right; font-weight: 800; font-size: 12px; } .srow .ck .ic { width: 20px; height: 20px; }
 .srow.done .ck:not(:has(.ic)) { color: var(--amber); }
@@ -117,7 +122,7 @@ input.mini { width: 80px; text-align: right; flex: none; } input.mid { width: 55
 .val input { text-align: center; font-size: 44px; font-weight: 760; letter-spacing: -.04em; background: transparent; border: 0; padding: 0; min-height: 52px; font-variant-numeric: tabular-nums; }
 .stepper.small .val input { font-size: 32px; min-height: 40px; }
 .val span { font-size: 12px; color: var(--mu); text-align: center; }
-.rir { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; } .rir .mu { width: 34px; } .rir .chip { flex: 1; height: 44px; }
+.rir { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; } .rir .mu { width: 34px; } .rir .rirfail { flex: 1; color: var(--mu); font-weight: 650; } .rir .chip { flex: 1; height: 44px; }
 .acc { background: var(--s1); border-radius: 16px; margin: 10px 0; padding: 0 16px; } .acc summary { min-height: 52px; display: flex; align-items: center; font-weight: 650; cursor: pointer; list-style: none; } .acc summary::-webkit-details-marker { display: none; }
 .acc summary::after { content: "+"; margin-left: auto; color: var(--mu); font-size: 22px; } .acc[open] summary::after { content: "–"; } .acc[open] { padding-bottom: 12px; }
 .guide dt { color: var(--amber); font-size: 13px; font-weight: 650; margin-top: 12px; } .guide dd { margin: 3px 0 0; color: #d6d2c8; line-height: 1.6; }

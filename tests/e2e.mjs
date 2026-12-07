@@ -1,4 +1,6 @@
-import { createRequire } from 'node:module'; import assert from 'node:assert/strict'; import fs from 'node:fs';
+import { createRequire } from 'node:module'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+// files written by this run go to a fresh temp folder: a fixed /tmp path can belong to another user on a shared Mac
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-e2e-'));
 import { serve } from './serve.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 // KO_LOCALE: these suites assert Korean UI text; first-run language follows the browser locale.
@@ -93,8 +95,8 @@ await A('selSet', 0); await A('uncomplete'); assert.equal((await S()).sessions[0
 await A('complete');
 await A('addSet'); assert.equal((await S()).sessions[0].exercises[0].sets.length, 5); ok('add set');
 await A('delSet'); assert.equal((await S()).sessions[0].exercises[0].sets.length, 4); ok('delete (undone) set');
-await A('toggleWarm'); assert.equal((await S()).sessions[0].exercises[0].sets[1].type, 'warmup'); ok('mark selected set as warmup');
-await A('toggleWarm');
+await A('setType', 1); await A('pickType', 'warmup'); assert.equal((await S()).sessions[0].exercises[0].sets[1].type, 'warmup'); ok('set number → type menu → warm-up');
+await A('setType', 1); await A('pickType', 'work');
 await A('selSet', 1); await setInput('[data-c=wInput]', 20); await A('complete');
 await A('tPause'); await page.evaluate(() => {}); 
 
@@ -227,17 +229,17 @@ await page.fill('[data-c=sDb]', '5, 10, 17.5'); await page.dispatchEvent('[data-
 assert.deepEqual((await S()).settings.dumbbells, [5, 10, 17.5]); ok('owned dumbbells editable in Settings');
 await page.fill('[data-c=sDb]', ''); await page.dispatchEvent('[data-c=sDb]', 'change'); assert.match(await toastText(), /덤벨 무게/); assert.deepEqual((await S()).settings.dumbbells, [5, 10, 17.5]); ok('empty dumbbell list rejected');
 const [dl] = await Promise.all([page.waitForEvent('download'), A('exportJson')]);
-const jsonPath = '/tmp/pp-backup.json'; await dl.saveAs(jsonPath); const bj = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+const jsonPath = path.join(TMP, 'pp-backup.json'); await dl.saveAs(jsonPath); const bj = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
 assert.equal(bj.app, 'push-and-pull'); assert.equal(bj.data.sessions.filter((s) => s.status === 'done').length, 3); ok('JSON backup export');
 const [dl2] = await Promise.all([page.waitForEvent('download'), A('exportCsv')]);
-await dl2.saveAs('/tmp/pp.csv'); const csv = fs.readFileSync('/tmp/pp.csv', 'utf8'); assert.ok(csv.includes('Incline Dumbbell Press') && csv.split('\r\n').length > 20); ok('CSV export');
+await dl2.saveAs(path.join(TMP, 'pp.csv')); const csv = fs.readFileSync(path.join(TMP, 'pp.csv'), 'utf8'); assert.ok(csv.includes('Incline Dumbbell Press') && csv.split('\r\n').length > 20); ok('CSV export');
 await A('resetAll'); await A('confirmOk'); await A('confirmOk');
 st = await S(); assert.equal(st.sessions.length, 0); assert.equal(st.routineOrder.length, 5); ok('reset all (double confirm) restores defaults');
 await A('tab', 'settings'); await page.setInputFiles('#file', jsonPath); await page.waitForSelector('[data-a=confirmOk]'); await A('confirmOk');
 st = await S(); assert.equal(st.sessions.filter((s) => s.status === 'done').length, 3); assert.equal(st.routineOrder.length, 4); assert.ok(!st.routines['r-push']); ok('restore JSON backup (sessions + routine changes exactly as backed up)');
-fs.writeFileSync('/tmp/bad.json', '{"app":"other"}'); await A('tab', 'settings'); await page.setInputFiles('#file', '/tmp/bad.json'); await page.waitForTimeout(200);
+fs.writeFileSync(path.join(TMP, 'bad.json'), '{"app":"other"}'); await A('tab', 'settings'); await page.setInputFiles('#file', path.join(TMP, 'bad.json')); await page.waitForTimeout(200);
 assert.match(await toastText(), /백업 파일이 아닙니다/); assert.equal((await S()).sessions.filter((s) => s.status === 'done').length, 3); ok('invalid backup rejected, data untouched');
-fs.writeFileSync('/tmp/bad2.json', 'not json'); await page.setInputFiles('#file', '/tmp/bad2.json'); await page.waitForTimeout(200); assert.match(await toastText(), /JSON/); ok('non-JSON file rejected');
+fs.writeFileSync(path.join(TMP, 'bad2.json'), 'not json'); await page.setInputFiles('#file', path.join(TMP, 'bad2.json')); await page.waitForTimeout(200); assert.match(await toastText(), /JSON/); ok('non-JSON file rejected');
 
 // ---- corrupted storage doesn't crash, original preserved
 await page.evaluate(() => localStorage.setItem('pp:v1', '{broken'));
@@ -253,7 +255,7 @@ assert.ok((await (await page.request.get(URL_ + 'manifest.webmanifest')).json())
 // ---- layout: no horizontal overflow on iPhone viewport at each tab
 for (const tb of ['today', 'routines', 'history', 'progress', 'settings']) { await A('tab', tb); const o = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); assert.equal(o, false, tb + ' overflows'); }
 ok('no horizontal overflow on any tab (iPhone 14)');
-await page.screenshot({ path: '/tmp/claude-0/-home-user-Push-and-Pull/7afc2633-aec5-5f05-bfea-173af6231fff/scratchpad/today.png' });
+await page.screenshot({ path: path.join(TMP, 'today.png') });
 
 console.log(errors.length ? 'ERRORS:\n' + errors.join('\n') : '  ✓ no console/page errors');
 await browser.close(); srv.close();

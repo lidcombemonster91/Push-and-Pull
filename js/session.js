@@ -61,7 +61,7 @@ export function warmupSets(work, kind, o) {
 /** Put warm-ups before the first undone work set. Undone warm-ups there are replaced; done ones stay,
  *  and no new step is added that is not heavier than them. Returns the count added, 'noWeight' or 'none'. */
 export function insertWarmups(ex, kind, settings, makeId) {
-  const wi = ex.sets.findIndex((s) => s.type === 'work' && !s.done);
+  const wi = ex.sets.findIndex((s) => L.isMain(s) && !s.done);
   if (wi < 0 || !(ex.sets[wi].weight > 0)) return 'noWeight';
   const before = ex.sets.slice(0, wi), keep = before.filter((s) => !(s.type === 'warmup' && !s.done));
   const doneTop = Math.max(0, ...before.filter((s) => s.type === 'warmup' && s.done).map((s) => s.weight || 0));
@@ -84,29 +84,48 @@ export function setInvalid(ex, st) {
 
 /** PR = heavier than, or a better e1RM than, every earlier work set (past sessions + this one). Needs some past history. */
 export function isPR(sessions, sess, ex, st) {
-  if (st.type !== 'work' || !(st.weight > 0)) return false;
+  if (!L.isMain(st) || !(st.weight > 0)) return false;
   const b = L.bestBefore(sessions, ex.exerciseId, ex.snap.mode, sess.id);
   if (!b.any) return false;
   let maxW = b.maxW, best1 = b.best1;
-  for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId) for (const s of o.sets) if (s !== st && s.done && s.type === 'work') { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, L.e1rm(s.weight, s.reps)); }
+  for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId) for (const s of o.sets) if (s !== st && s.done && L.isMain(s)) { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, L.e1rm(s.weight, s.reps)); }
   return st.weight > maxW || L.e1rm(st.weight, st.reps) > best1;
 }
 
-/** Later work sets follow the weight you JUST did (20 → 25 → next starts at 25), except ones set by hand. */
+/** Later main (work / failure) sets follow the weight you JUST did (20 → 25 → next starts at 25), except ones set
+ *  by hand. Drop sets neither pass their weight on nor receive one. */
 export function carryWeight(ex, idx) {
   const st = ex.sets[idx];
-  if (st.type !== 'work' || !(st.weight > 0)) return;
+  if (!L.isMain(st) || !(st.weight > 0)) return;
   for (let j = idx + 1; j < ex.sets.length; j++) {
     const n = ex.sets[j];
-    if (!n.done && n.type === 'work' && !n.touched) n.weight = st.weight;
+    if (!n.done && L.isMain(n) && !n.touched) n.weight = st.weight;
   }
 }
 
+export const SET_TYPES = ['work', 'warmup', 'drop', 'failure'];
+
+/** Change the type of an undone set. Failure sets are RIR 0; leaving failure restores the exercise's target RIR.
+ *  Returns true, 'done' (completed sets cannot change) or false (unknown type / no set). */
+export function setType(ex, idx, type) {
+  const st = ex.sets[idx];
+  if (!st || !SET_TYPES.includes(type)) return false;
+  if (st.done) return 'done';
+  if (type !== 'work' && type !== 'failure') delete st.pr; // only main sets carry a PR mark
+  if (type === 'failure') st.rir = 0;
+  else if (st.type === 'failure') st.rir = Number.isFinite(ex.snap.rir) && ex.snap.rir >= 0 && ex.snap.rir <= 10 ? ex.snap.rir : null;
+  st.type = type;
+  return true;
+}
+
 /**
- * Where the workout goes after a set of ex was completed.
- * { rest: bool (start the rest timer), next: exercise index or -1 (stay), superset: bool (jumped to partner without rest) }
+ * Where the workout goes after set idx of ex was completed.
+ * { rest: bool (start the rest timer), next: exercise index or -1 (stay), superset: bool (jumped to partner without rest),
+ *   select?: set index to select right away (a drop set straight after: no rest, stays on this exercise) }
  */
-export function afterSet(sess, ex) {
+export function afterSet(sess, ex, idx) {
+  const nx = idx != null ? ex.sets[idx + 1] : null;
+  if (nx && !nx.done && nx.type === 'drop') return { rest: false, next: -1, superset: false, select: idx + 1 };
   const i = sess.exercises.indexOf(ex);
   const first = !!ex.link, pIdx = first ? i + 1 : sess.exercises[i - 1]?.link ? i - 1 : -1;
   const partner = sess.exercises[pIdx];

@@ -296,3 +296,135 @@ test('maxLoadable: over the work budget falls back to greedy, still never above 
   const w = L.maxLoadable(860, 20, plates);
   assert.ok(w <= 860 && w >= 20);
 });
+
+// ---------- H2: drop / failure sets ----------
+test('H2 helpers: isMain / isCounted', () => {
+  assert.deepEqual(['work', 'failure', 'drop', 'warmup'].map((t) => L.isMain({ type: t })), [true, true, false, false]);
+  assert.deepEqual(['work', 'failure', 'drop', 'warmup'].map((t) => L.isCounted({ type: t })), [true, true, true, false]);
+});
+
+test('H2 sessionStats: drop and failure count in volume and sets, warm-up does not; prs only on main sets', () => {
+  const s = mkSess('a', 1, 'e', [mkSet(10, 10, 2, 'warmup'), mkSet(20, 10), mkSet(20, 8, 0, 'failure'), { ...mkSet(15, 10, 2, 'drop'), pr: true }]);
+  const st = L.sessionStats(s);
+  assert.equal(st.sets, 3); assert.equal(st.volume, 200 + 160 + 150); assert.equal(st.prs, 0);
+  s.exercises[0].sets[1].pr = true;
+  assert.equal(L.sessionStats(s).prs, 1);
+});
+
+test('H2 rep eligibility kept per function: zero-rep done work/failure count in sessionStats, not in weeklyMuscleSets', () => {
+  for (const type of ['work', 'failure', 'drop']) {
+    const s = mkSess('a', Date.UTC(2026, 11, 2), 'e', [mkSet(20, 0, 0, type)]);
+    assert.equal(L.sessionStats(s).sets, 1, type);
+    assert.deepEqual(L.weeklyMuscleSets([s]), { [L.weekStart(s.startedAt)]: {} }, type);
+  }
+});
+
+test('H2 weeklyMuscleSets: drop sets count per muscle', () => {
+  const s = mkSess('a', Date.UTC(2026, 11, 2), 'e', [mkSet(20, 10), mkSet(15, 8, 2, 'drop'), mkSet(10, 10, 2, 'warmup')]);
+  const w = L.weeklyMuscleSets([s])[L.weekStart(s.startedAt)];
+  assert.equal(w['가슴'], 2); assert.equal(w['삼두'], 1);
+});
+
+test('H2 suggest: drop reps never count as "below"; failure at top of range still increases', () => {
+  const h1 = [mkSess('a', 1, 'e', [mkSet(20, 10), mkSet(20, 10), mkSet(15, 4, 2, 'drop')]).exercises[0]];
+  assert.equal(L.suggest(h1, T).type, 'increase');
+  const h2 = [mkSess('a', 1, 'e', [mkSet(20, 10), mkSet(20, 10, 0, 'failure')]).exercises[0]];
+  assert.equal(L.suggest(h2, T).type, 'increase');
+  const h3 = [mkSess('a', 1, 'e', [mkSet(20, 10), mkSet(20, 7, 0, 'failure')]).exercises[0]];
+  assert.equal(L.suggest(h3, T).why, 'below', 'failure reps still count');
+});
+
+test('H2 bestBefore / exerciseSeries: failure counts as main, drop does not; drop-only session has no point', () => {
+  const a = mkSess('a', 1, 'e', [mkSet(20, 10), mkSet(25, 5, 0, 'failure'), mkSet(40, 1, 2, 'drop')]);
+  const b = mkSess('b', 2, 'e', [mkSet(30, 10, 2, 'drop')]);
+  assert.equal(L.bestBefore([a, b], 'e', 'machine').maxW, 25);
+  const pts = L.exerciseSeries([a, b], 'e');
+  assert.equal(pts.length, 1);
+  assert.equal(pts[0].maxW, 25);
+  assert.equal(pts[0].volume, 200 + 125 + 40);
+  assert.equal(pts[0].totalReps, 16);
+  assert.equal(L.sessionStats(b).volume, 300);
+});
+
+test('H2 CSV: volume for drop/failure, PR column only for main sets', () => {
+  const s = mkSess('a', Date.UTC(2026, 0, 5), 'e', [{ ...mkSet(20, 10, 0, 'failure'), pr: true }, { ...mkSet(15, 10, 2, 'drop'), pr: true }]);
+  const rows = L.toCSV([s]).split('\r\n').slice(1).map((r) => r.split(','));
+  assert.deepEqual(rows.map((r) => [r[7], r[12], r[14]]), [['failure', '200', '1'], ['drop', '150', '']]);
+});
+
+test('H2 validateBackup: set types, rir and pr checks; legacy missing rir accepted', () => {
+  const ex = { name: 'A', ko: '에이', primary: ['가슴'], mode: 'total', sets: 3, repMin: 8, repMax: 12, rest: 60, inc: 2 };
+  const mk = (sets) => ({ app: L.APP_ID, schema: 1, data: { exercises: { a: ex }, routines: {}, sessions: [{ id: 's', startedAt: 1, status: 'done', exercises: [{ snap: { name: 'X', mode: 'total', primary: ['가슴'] }, sets }] }] } });
+  const w = (o) => ({ type: 'work', weight: 20, reps: 5, ...o });
+  assert.equal(L.validateBackup(mk([w(), w({ type: 'drop' }), w({ type: 'failure', rir: 0 }), w({ type: 'failure' }), w({ type: 'failure', rir: null }), w({ rir: 3, pr: true })])), null);
+  assert.ok(L.validateBackup(mk([w({ type: 'superset' })])), 'unknown type');
+  assert.ok(L.validateBackup(mk([w({ rir: '<img src=x onerror=alert(1)>' })])), 'string rir');
+  assert.ok(L.validateBackup(mk([w({ rir: 11 })])), 'rir out of range');
+  assert.ok(L.validateBackup(mk([w({ rir: -1 })])), 'negative rir');
+  assert.ok(L.validateBackup(mk([w({ type: 'drop', pr: true })])), 'pr on drop');
+  assert.ok(L.validateBackup(mk([w({ type: 'warmup', pr: true })])), 'pr on warm-up');
+  assert.ok(L.validateBackup(mk([w({ type: 'failure', rir: 3 })])), 'failure rir must be 0');
+});
+
+test('H2 normalizeSets: rir defaults, failure rir 0, deterministic unique ids in the active session only', () => {
+  const mkData = () => ({
+    activeId: 's2',
+    sessions: [
+      { id: 's1', status: 'done', exercises: [{ sets: [{ type: 'work' }, { type: 'failure' }] }] },
+      { id: 's2', status: 'active', exercises: [
+        { id: 'x', sets: [{ id: 'a', type: 'work', rir: 2 }, { id: 'a', type: 'failure' }, { type: 'drop' }] },
+        { id: 'x', sets: [{ id: 'x-s0', type: 'work', rir: 1 }, { type: 'work' }] },
+        { sets: [] },
+      ] },
+    ],
+  });
+  const d1 = mkData(), d2 = mkData();
+  assert.equal(L.normalizeSets(d1), true);
+  L.normalizeSets(d2);
+  assert.deepEqual(d1, d2, 'deterministic');
+  assert.equal(L.normalizeSets(d1), false, 'idempotent');
+  const done = d1.sessions[0].exercises[0];
+  assert.deepEqual(done.sets.map((s) => s.rir), [null, 0]);
+  assert.equal(done.id, undefined, 'finished sessions keep their ids');
+  const act = d1.sessions[1].exercises;
+  const exIds = act.map((e) => e.id);
+  assert.equal(new Set(exIds).size, 3); assert.equal(exIds[0], 'x');
+  for (const e of act) assert.equal(new Set(e.sets.map((s) => s.id)).size, e.sets.length);
+  assert.ok(act.every((e) => e.sets.every((s) => typeof s.id === 'string' && s.id)));
+  assert.equal(act[0].sets[0].id, 'a');
+  assert.deepEqual(act[0].sets.map((s) => s.rir), [2, 0, null]);
+  assert.equal(act[1].sets[0].id, 'x-s0');
+});
+
+test('H2 exerciseSeries: all entries of the exercise in a session count (drop-only first entry, main sets later)', () => {
+  const s = mkSess('a', 1, 'e', [mkSet(30, 10, 2, 'drop')]);
+  s.exercises.push({ exerciseId: 'e', snap: s.exercises[0].snap, sets: [mkSet(40, 8, 0, 'failure'), mkSet(40, 8)] });
+  const pts = L.exerciseSeries([s], 'e');
+  assert.equal(pts.length, 1);
+  assert.deepEqual([pts[0].maxW, pts[0].volume, pts[0].totalReps], [40, 300 + 320 + 320, 26]);
+});
+
+test('H2 validateBackup: RIR checked on exercises, routine items and snapshots too', () => {
+  const ex = { name: 'A', ko: '에이', primary: ['가슴'], mode: 'total', sets: 3, repMin: 8, repMax: 12, rest: 60, inc: 2 };
+  const item = { exerciseId: 'a', sets: 3, repMin: 8, repMax: 12, rest: 60 };
+  const mk = (o = {}) => ({ app: L.APP_ID, schema: 1, data: { exercises: { a: { ...ex, ...o.ex } }, routines: { r: { name: 'R', items: [{ ...item, ...o.item }] } }, sessions: [{ id: 's', startedAt: 1, status: 'done', exercises: [{ snap: { name: 'X', mode: 'total', primary: ['가슴'], ...o.snap }, sets: [] }] }] } });
+  assert.equal(L.validateBackup(mk({ ex: { rir: 2 }, item: { rir: 1 }, snap: { rir: 3 } })), null);
+  assert.ok(L.validateBackup(mk({ ex: { rir: '<b>x</b>' } })), 'exercise rir');
+  assert.ok(L.validateBackup(mk({ item: { rir: '<img>' } })), 'routine item rir');
+  assert.ok(L.validateBackup(mk({ snap: { rir: 99 } })), 'snapshot rir');
+});
+
+test('H2 bestBefore: a heavier set in a second entry of the same exercise is the record to beat', () => {
+  const s = mkSess('a', 1, 'e', [mkSet(40, 8)]);
+  s.exercises.push({ exerciseId: 'e', snap: s.exercises[0].snap, sets: [mkSet(60, 8, 0, 'failure')] });
+  const b = L.bestBefore([s], 'e', 'machine');
+  assert.equal(b.maxW, 60); assert.equal(b.any, true);
+});
+
+test('H2 validateBackup: snapshot numbers used in the workout screen must be numbers', () => {
+  const mk = (snap) => ({ app: L.APP_ID, schema: 1, data: { exercises: {}, routines: {}, sessions: [{ id: 's', startedAt: 1, status: 'active', exercises: [{ snap: { name: 'X', mode: 'total', primary: [], ...snap }, sets: [] }] }] } });
+  assert.equal(L.validateBackup(mk({ rest: 90, repMin: 8, repMax: 12, inc: 2.5 })), null);
+  assert.equal(L.validateBackup(mk({})), null, 'missing fields still accepted (old snapshots)');
+  assert.ok(L.validateBackup(mk({ rest: '<img src=x onerror=alert(1)>' })));
+  assert.ok(L.validateBackup(mk({ inc: 'x' })));
+});

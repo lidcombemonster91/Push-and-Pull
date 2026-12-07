@@ -86,7 +86,13 @@ export function setVolume(set, mode, bodyweight = 0) {
   if (mode === 'bodyweight') return (bodyweight + w) * r;
   return w * r;
 }
-export const doneWork = (ex) => (ex.sets || []).filter((s) => s.done && s.type === 'work' && s.reps > 0);
+// Set types (H2): work and failure are "main" sets (PRs, suggestions, weight carry-over, top weight / e1RM);
+// drop sets also count toward volume and set totals; warm-ups count for nothing.
+export const isMain = (s) => s?.type === 'work' || s?.type === 'failure';
+export const isCounted = (s) => isMain(s) || s?.type === 'drop';
+export const isPRSet = (s) => !!s?.pr && isMain(s);
+export const doneWork = (ex) => (ex.sets || []).filter((s) => s.done && isMain(s) && s.reps > 0);
+export const doneCounted = (ex) => (ex.sets || []).filter((s) => s.done && isCounted(s) && s.reps > 0);
 
 export function sessionStats(sess, bodyweight = 0) {
   let volume = 0, sets = 0, prs = 0;
@@ -94,8 +100,8 @@ export function sessionStats(sess, bodyweight = 0) {
     if (ex.skipped) continue;
     for (const s of ex.sets) {
       if (!s.done) continue;
-      if (s.type === 'work') { sets++; volume += setVolume(s, ex.snap.mode, bodyweight); }
-      if (s.pr) prs++;
+      if (isCounted(s)) { sets++; volume += setVolume(s, ex.snap.mode, bodyweight); }
+      if (isPRSet(s)) prs++;
     }
   }
   const end = sess.endedAt || Date.now();
@@ -127,7 +133,7 @@ export function suggest(hist, target, rule = 'strict') {
   const allTop = rule === 'average'
     ? ws[0].reps >= target.repMax && ws.reduce((a, x) => a + x.reps, 0) / ws.length >= target.repMax - 1
     : ws.every((s) => s.reps >= target.repMax);
-  const rirOk = ws.every((s) => s.rir == null || s.rir >= minRir);
+  const rirOk = ws.every((s) => s.type === 'failure' || s.rir == null || s.rir >= minRir); // failure = RIR 0 on purpose
   const form = !last.formBreak;
   const up = target.ladder ? ladderStep(target.ladder, top, 1) : null;
   const down = target.ladder ? ladderStep(target.ladder, top, -1) : null;
@@ -199,7 +205,7 @@ export function weeklyMuscleSets(sessions) {
     out[wk] ||= {};
     for (const ex of s.exercises) {
       if (ex.skipped) continue;
-      const n = doneWork(ex).length;
+      const n = doneCounted(ex).length;
       if (!n) continue;
       for (const m of ex.snap.primary || []) out[wk][m] = (out[wk][m] || 0) + n;
       for (const m of ex.snap.secondary || []) out[wk][m] = (out[wk][m] || 0) + n * 0.5;
@@ -212,17 +218,19 @@ export function weeklyMuscleSets(sessions) {
 export function exerciseSeries(sessions, exerciseId, bodyweight = 0) {
   const pts = [];
   for (const s of [...sessions].sort((a, b) => a.startedAt - b.startedAt)) {
-    const ex = s.exercises.find((e) => e.exerciseId === exerciseId && !e.skipped);
-    if (!ex) continue;
-    const ws = doneWork(ex);
+    // every entry of this exercise in the session (it can be added twice): main sets decide the point and its peaks,
+    // counted sets (main + drop) its volume and total reps. A session with only drop sets has no point here.
+    const exs = s.exercises.filter((e) => e.exerciseId === exerciseId && !e.skipped);
+    const ws = exs.flatMap(doneWork);
     if (!ws.length) continue;
+    const cs = exs.flatMap((e) => doneCounted(e).map((x) => [x, e.snap.mode]));
     pts.push({
       t: s.startedAt,
       maxW: Math.max(...ws.map((x) => x.weight || 0)),
       e1rm: Math.max(0, ...ws.map((x) => e1rm(x.weight, x.reps))),
-      volume: ws.reduce((a, x) => a + setVolume(x, ex.snap.mode, bodyweight), 0),
+      volume: cs.reduce((a, [x, mode]) => a + setVolume(x, mode, bodyweight), 0),
       reps: Math.max(...ws.map((x) => x.reps)),
-      totalReps: ws.reduce((a, x) => a + x.reps, 0),
+      totalReps: cs.reduce((a, [x]) => a + x.reps, 0),
     });
   }
   return pts;
@@ -231,9 +239,14 @@ export function exerciseSeries(sessions, exerciseId, bodyweight = 0) {
 // Best records among finished sessions (excluding one session id) for PR detection.
 export function bestBefore(sessions, exerciseId, mode, excludeId) {
   let any = false, maxW = 0, best1 = 0;
-  for (const h of history(sessions, exerciseId, mode, excludeId)) {
-    any = true;
-    for (const s of doneWork(h)) { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, e1rm(s.weight, s.reps)); }
+  // every entry of the exercise (same mode) in each past session, not only the first: a heavier set in a second
+  // entry is still the record to beat (Codex H2-R10)
+  for (const s of sessions) {
+    if (s.status !== 'done' || s.id === excludeId) continue;
+    for (const h of s.exercises) {
+      if (h.exerciseId !== exerciseId || h.skipped || h.snap.mode !== mode) continue;
+      for (const x of doneWork(h)) { any = true; maxW = Math.max(maxW, x.weight || 0); best1 = Math.max(best1, e1rm(x.weight, x.reps)); }
+    }
   }
   return { any, maxW, best1 };
 }
@@ -250,7 +263,7 @@ export function toCSV(sessions, bodyweight = 0) {
     if (s.status !== 'done') continue;
     for (const ex of s.exercises) {
       ex.sets.forEach((st, i) => {
-        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, ex.snap.mode, i + 1, st.type, st.weight ?? '', st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && st.type === 'work' ? +setVolume(st, ex.snap.mode, bodyweight).toFixed(2) : '', st.done ? e1rm(st.weight, st.reps) || '' : '', st.pr ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '']);
+        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, ex.snap.mode, i + 1, st.type, st.weight ?? '', st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && isCounted(st) ? +setVolume(st, ex.snap.mode, bodyweight).toFixed(2) : '', st.done ? e1rm(st.weight, st.reps) || '' : '', isPRSet(st) ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '']);
       });
     }
   }
@@ -259,6 +272,38 @@ export function toCSV(sessions, bodyweight = 0) {
 
 export const APP_ID = 'push-and-pull';
 export const SCHEMA = 1;
+const SET_TYPES = ['work', 'warmup', 'drop', 'failure'];
+// rir: missing (old backups) / null / 0..10. pr only on main sets. A failure set is RIR 0 (or not yet filled in).
+const badRir = (r) => r != null && !(Number.isFinite(r) && r >= 0 && r <= 10);
+const badSet = (x) => !x || !SET_TYPES.includes(x.type) || (x.weight != null && !Number.isFinite(x.weight)) || (x.reps != null && !Number.isFinite(x.reps))
+  || badRir(x.rir) || (x.pr && !isMain(x)) || (x.type === 'failure' && x.rir != null && x.rir !== 0);
+
+/** Loaded / restored data clean-up (H2). Mutates d; returns true if anything changed. Deterministic, idempotent, no I/O.
+ *  - every set: missing rir → null; failure set without rir → 0
+ *  - the active session: missing or duplicate exercise ids → `${sess.id}-e${i}`, set ids → `${ex.id}-s${j}` (+ -2, -3… if taken),
+ *    so two tabs normalising the same data agree. Finished sessions keep their ids. */
+export function normalizeSets(d) {
+  let changed = false;
+  const fresh = (base, used) => { let id = base, n = 1; while (used.has(id)) id = `${base}-${++n}`; return id; };
+  const uniq = (list, base) => {
+    const keep = new Set(), seen = new Set();
+    for (const o of list) if (typeof o.id === 'string' && o.id && !seen.has(o.id)) { seen.add(o.id); keep.add(o); }
+    const used = new Set(seen);
+    list.forEach((o, i) => { if (!keep.has(o)) { o.id = fresh(base(i), used); used.add(o.id); changed = true; } });
+  };
+  for (const s of d.sessions || []) {
+    for (const ex of s.exercises || []) for (const st of ex.sets || []) {
+      if (st.rir === undefined) { st.rir = null; changed = true; }
+      if (st.type === 'failure' && st.rir == null) { st.rir = 0; changed = true; }
+    }
+    if (s.status === 'active' && s.id === d.activeId) {
+      uniq(s.exercises || [], (i) => `${s.id}-e${i}`);
+      for (const ex of s.exercises || []) uniq(ex.sets || [], (j) => `${ex.id}-s${j}`);
+    }
+  }
+  return changed;
+}
+
 export function validateBackup(o) {
   if (!o || typeof o !== 'object') return '파일 형식이 올바르지 않습니다.';
   if (o.app !== APP_ID) return '이 앱의 백업 파일이 아닙니다.';
@@ -270,17 +315,17 @@ export function validateBackup(o) {
   if (!Array.isArray(d.sessions)) return '운동 기록 데이터가 손상되었습니다.';
   const isArr = Array.isArray, str = (v) => typeof v === 'string';
   for (const [id, e] of Object.entries(d.exercises)) {
-    if (!e || !str(e.name) || !str(e.ko) || !isArr(e.primary) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite)) return '운동 라이브러리 중 손상된 항목이 있습니다.';
+    if (!e || !str(e.name) || !str(e.ko) || !isArr(e.primary) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)) return '운동 라이브러리 중 손상된 항목이 있습니다.';
   }
   for (const r of Object.values(d.routines)) {
-    if (!r || !str(r.name) || !isArr(r.items) || r.items.some((i) => !i || !str(i.exerciseId) || ![i.sets, i.repMin, i.repMax, i.rest].every(Number.isFinite))) return '루틴 데이터 중 손상된 항목이 있습니다.';
+    if (!r || !str(r.name) || !isArr(r.items) || r.items.some((i) => !i || !str(i.exerciseId) || ![i.sets, i.repMin, i.repMax, i.rest].every(Number.isFinite) || badRir(i.rir))) return '루틴 데이터 중 손상된 항목이 있습니다.';
   }
   if (d.routineOrder != null && !isArr(d.routineOrder)) return '루틴 순서 데이터가 손상되었습니다.';
   for (const s of d.sessions) {
     if (!s || !str(s.id) || !Number.isFinite(s.startedAt) || !isArr(s.exercises) || !['done', 'active'].includes(s.status)) return '운동 기록 중 손상된 항목이 있습니다.';
     for (const e of s.exercises) {
-      if (!e || !e.snap || !str(e.snap.name) || !MODES[e.snap.mode] || !isArr(e.sets) || !isArr(e.snap.primary || []) || !isArr(e.snap.secondary || [])) return '운동 기록 중 손상된 항목이 있습니다.';
-      if (e.sets.some((x) => !x || !['work', 'warmup'].includes(x.type) || (x.weight != null && !Number.isFinite(x.weight)) || (x.reps != null && !Number.isFinite(x.reps)))) return '세트 기록 중 손상된 항목이 있습니다.';
+      if (!e || !e.snap || !str(e.snap.name) || !MODES[e.snap.mode] || !isArr(e.sets) || !isArr(e.snap.primary || []) || !isArr(e.snap.secondary || []) || badRir(e.snap.rir) || ['rest', 'repMin', 'repMax', 'inc'].some((k) => e.snap[k] != null && !Number.isFinite(e.snap[k]))) return '운동 기록 중 손상된 항목이 있습니다.';
+      if (e.sets.some(badSet)) return '세트 기록 중 손상된 항목이 있습니다.';
     }
     if (s.pain != null && !isArr(s.pain)) return '통증 기록이 손상되었습니다.';
   }
