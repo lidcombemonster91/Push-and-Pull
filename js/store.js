@@ -1,5 +1,5 @@
 import { DEFAULT_EXERCISES, DEFAULT_ROUTINES } from './data.js';
-import { APP_ID, SCHEMA, validateBackup, normGoal, normalizeSets } from './logic.js';
+import { APP_ID, SCHEMA, validateBackup, normGoal, normalizeSets, normalizeBodyLog, latestBodyweight, earliestDayKey, validKg } from './logic.js';
 
 const KEY = 'pp:v1';
 const DB_DEFAULT = Array.from({ length: 20 }, (_, i) => (i + 1) * 2); // 2..40 kg, editable in Settings
@@ -15,6 +15,7 @@ export const S = {
   routines: {},       // id -> {id,name,desc,items:[{id,exerciseId,sets,repMin,repMax,rir,rest}]}
   routineOrder: [],
   sessions: [],       // finished + the one active session. Each holds snapshots => immune to routine edits
+  bodyLog: [],        // H3: [{ date: 'YYYY-MM-DD', kg }], one per date, oldest first. settings.bodyweight mirrors the latest
   activeId: null,
   timer: null,        // {endAt, duration, paused, remaining, label, fired}
   meta: { createdAt: Date.now(), updatedAt: Date.now() },
@@ -28,7 +29,7 @@ export const setErrorHandler = (f) => (onError = f);
 const builtinRoutine = (r) => ({ id: r.id, name: r.name, desc: r.desc, builtin: true, addon: !!r.addon, updatedAt: Date.now(), items: r.items.map((i) => ({ id: uid(), ...i })) });
 
 function seed() {
-  S.meta = { ...(S.meta || {}), absV11: true, exV19b: true, assistV25: true }; // fresh installs already get the abs session and the pp-v19 exercises
+  S.meta = { ...(S.meta || {}), absV11: true, exV19b: true, assistV25: true, bwLogV27: true }; // fresh installs already get the abs session and the pp-v19 exercises
   S.exercises = {};
   for (const e of DEFAULT_EXERCISES) S.exercises[e.id] = clone(e);
   S.routines = {}; S.routineOrder = [];
@@ -55,9 +56,14 @@ function adopt(d) {
   // only the UI language stays when the backup has none
   const keep = { settings: { ...defaultSettings(), lang: S.settings?.lang, theme: S.settings?.theme ?? 'apple', ...(d.settings || {}) } };
   keep.settings.weekGoal = normGoal(keep.settings.weekGoal); // REV-C-006
+  // equipment / sound settings of the wrong type (an old backup, or null) fall back to the defaults: they are drawn
+  // into the workout screens and Settings (Codex H3-IR-03, H3-IR-05)
+  const def = defaultSettings(), ks = keep.settings;
+  for (const k of ['barWeight', 'warmupRest', 'alarmVol']) if (!Number.isFinite(ks[k])) ks[k] = def[k];
+  for (const k of ['plates', 'dumbbells']) if (!Array.isArray(ks[k]) || !ks[k].every(Number.isFinite)) ks[k] = def[k];
   for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, {
-    schema: SCHEMA, exercises: {}, routines: {}, routineOrder: [], sessions: [], activeId: null, timer: null,
+    schema: SCHEMA, exercises: {}, routines: {}, routineOrder: [], sessions: [], bodyLog: [], activeId: null, timer: null,
     meta: { createdAt: Date.now(), updatedAt: Date.now() }, ...d, ...keep,
   });
   S.routineOrder = (S.routineOrder || []).filter((id) => S.routines[id]);
@@ -90,12 +96,35 @@ const NEW_V19 = ['barbell-bench-press', 'incline-barbell-press', 'overhead-press
   'front-squat', 'bulgarian-split-squat', 'back-extension', 'leg-press-calf-raise', 't-bar-row', 'low-to-high-cable-fly', 'dips', 'machine-lateral-raise', 'skull-crusher', 'incline-db-curl',
   'machine-crunch', 'decline-crunch', 'captains-chair-knee-raise'];
 const ABS_ALTS = ['cable-crunch', 'hanging-leg-raise', 'ab-wheel-rollout', 'reverse-crunch'];
+/** H3: tidy the bodyweight log, move the old single Settings value into it once (meta.bwLogV27), then make
+ *  settings.bodyweight mirror the latest record. Idempotent, never saves: runs before anything that saves (Codex H3-08).
+ *  Returns true when it set the migration flag. */
+export function prepareBodyLog() {
+  S.meta ||= {}; S.settings ||= {};
+  S.bodyLog = normalizeBodyLog(S.bodyLog);
+  let flagged = false;
+  if (!S.meta.bwLogV27) {
+    const v = S.settings.bodyweight;
+    if (!S.bodyLog.length && validKg(v)) { // a string "72", 400 or NaN is not moved (Codex H3-03)
+      // the earliest usable start of any session, finished or in progress (Codex H3-05, H3-09); none: now
+      let t = Infinity; // one loop, no Math.min(...): a huge backup must not hit the argument limit (Codex H3-IR-09)
+      for (const x of S.sessions || []) if (x?.startedAt < t && earliestDayKey(x.startedAt)) t = x.startedAt;
+      if (t === Infinity) t = Date.now();
+      S.bodyLog = [{ date: earliestDayKey(t), kg: v }];
+    }
+    S.meta.bwLogV27 = true; flagged = true;
+  }
+  S.settings.bodyweight = latestBodyweight(S.bodyLog);
+  return flagged;
+}
+
 // One-time additions for people who installed an earlier version (deleted items are not re-added later).
 function migrate() {
   S.meta ||= {};
   // H2: in memory only, never saved by itself (two tabs could overwrite each other); the next real save carries it.
   // First, so a save made by a migration below already holds clean data.
   normalizeSets(S);
+  const bwMoved = prepareBodyLog(); // H3: before any step below saves
   if (!S.meta.absV11) {
     for (const id of ['hanging-leg-raise', 'ab-wheel-rollout', 'reverse-crunch']) if (!S.exercises[id]) S.exercises[id] = clone(DEFAULT_EXERCISES.find((e) => e.id === id));
     const r = DEFAULT_ROUTINES.find((x) => x.id === 'r-abs');
@@ -115,6 +144,7 @@ function migrate() {
     S.meta.assistV25 = true;
     save();
   }
+  if (bwMoved) save(); // the moved bodyweight must survive a reload (an earlier step may already have saved it)
 }
 
 export function save() {
@@ -140,20 +170,39 @@ export function importJSON(text) {
   try { o = JSON.parse(text); } catch { return '파일을 읽을 수 없습니다. JSON 형식이 아닙니다.'; }
   const err = validateBackup(o);
   if (err) return err;
-  try { localStorage.setItem(KEY + ':before-restore', JSON.stringify(S)); } catch (_) {}
+  const prev = JSON.stringify(S);
+  try { localStorage.setItem(KEY + ':before-restore', prev); } catch (_) {}
   adopt(clone(o.data));
   normalizeSets(S); // before restoreDefaults(), which saves (H2-20)
+  prepareBodyLog(); // same: the first write already has the right log and mirror (Codex H3-02, H3-08)
   S.meta ||= {}; S.meta.restoreId = uid(); // every restore is a new generation: an open set-type menu in another tab closes (H2-R09)
   if (!Object.keys(S.exercises).length) restoreDefaults();
   migrate(); // an older backup gets the same one-time additions now, not only after the next app start
-  return save() ? null : '저장 공간이 부족해 복원에 실패했습니다.';
+  if (save()) return null;
+  rollback(prev); // the restore failed: keep using (and try to keep storing) the data from before it (Codex H3-R02)
+  return '저장 공간이 부족해 복원에 실패했습니다.';
+}
+/** Put S back to a serialized earlier state and try to store it again (best effort: storage may still be full). */
+function rollback(prev) {
+  for (const k of Object.keys(S)) delete S[k];
+  Object.assign(S, JSON.parse(prev));
+  try { localStorage.setItem(KEY, prev); } catch (_) {}
 }
 
+/** Erase everything. Returns false (data unchanged) when the empty document can't be stored (Codex H3-R03).
+ *  On success the app's own recovery copies go too, so no workout or bodyweight history stays behind (Codex H3-R04). */
 export function resetAll() {
+  const prev = JSON.stringify(S);
   for (const k of Object.keys(S)) delete S[k];
-  Object.assign(S, { schema: SCHEMA, settings: defaultSettings(), sessions: [], activeId: null, timer: null, meta: { createdAt: Date.now(), updatedAt: Date.now() } });
+  Object.assign(S, { schema: SCHEMA, settings: defaultSettings(), sessions: [], bodyLog: [], activeId: null, timer: null, meta: { createdAt: Date.now(), updatedAt: Date.now() } });
   seed();
-  save();
+  if (!save()) { rollback(prev); return false; }
+  try {
+    const own = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === KEY + ':before-restore' || k?.startsWith(KEY + ':corrupt-')) own.push(k); }
+    for (const k of own) localStorage.removeItem(k);
+  } catch (_) {}
+  return true;
 }
 
 // ---------- Rest timer (timestamp based => survives lock screen / app switch / reload) ----------

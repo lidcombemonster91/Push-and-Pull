@@ -442,3 +442,76 @@ test('H2 validateBackup: snapshot numbers used in the workout screen must be num
   assert.ok(L.validateBackup(mk({ rest: '<img src=x onerror=alert(1)>' })));
   assert.ok(L.validateBackup(mk({ inc: 'x' })));
 });
+
+// ---- H3 bodyweight log ----
+test('H3 isDayKey / dayKeyAdd / dayOrdinal: real Gregorian dates, UTC arithmetic', () => {
+  assert.ok(L.isDayKey('2026-12-07')); assert.ok(L.isDayKey('2024-02-29')); assert.ok(L.isDayKey('2011-12-30'));
+  for (const k of ['2026-02-30', '2026-99-99', '2025-02-29', '2026-1-01', '72', '', null, 20261207]) assert.equal(L.isDayKey(k), false, String(k));
+  assert.equal(L.dayKeyAdd('2026-03-01', -1), '2026-02-28'); assert.equal(L.dayKeyAdd('2026-12-31', 1), '2027-01-01');
+  assert.equal(L.dayKeyAdd('2012-01-05', -6), '2011-12-30');
+  assert.equal(L.dayOrdinal('2026-12-08') - L.dayOrdinal('2026-12-01'), 7);
+});
+
+test('H3 earliestDayKey: UTC−12 date; out-of-range starts give null (Codex H3-01, H3-09)', () => {
+  assert.equal(L.earliestDayKey(Date.UTC(2026, 11, 6, 18)), '2026-12-06');
+  assert.equal(L.earliestDayKey(Date.UTC(2026, 11, 6, 11)), '2026-12-05');
+  for (const t of [8640000000000001, -8640000000000000, NaN, Infinity, '1']) assert.equal(L.earliestDayKey(t), null, String(t));
+});
+
+test('H3 normalizeBodyLog / latestBodyweight / bodyweightAt', () => {
+  const log = L.normalizeBodyLog([{ date: '2026-12-05', kg: 71 }, { date: '2026-12-01', kg: 70 }, { date: '2026-12-05', kg: 72 }, { date: '2026-02-30', kg: 70 }, { date: '2026-12-06', kg: '73' }, null]);
+  assert.deepEqual(log, [{ date: '2026-12-01', kg: 70 }, { date: '2026-12-05', kg: 72 }]);
+  assert.equal(L.latestBodyweight(log), 72); assert.equal(L.latestBodyweight([]), 0);
+  const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();
+  assert.equal(L.bodyweightAt(log, at(2026, 11, 30)), 0, 'before the first record: added weight only');
+  assert.equal(L.bodyweightAt(log, at(2026, 12, 1, 0)), 70, 'same day');
+  assert.equal(L.bodyweightAt(log, at(2026, 12, 4)), 70); assert.equal(L.bodyweightAt(log, at(2026, 12, 9)), 72);
+});
+
+test('H3 volume with a log: each session uses its own day\'s bodyweight', () => {
+  const log = [{ date: '2026-12-01', kg: 70 }, { date: '2026-12-05', kg: 80 }];
+  const sess = (d, reps) => ({ id: 's' + d, status: 'done', startedAt: new Date(2026, 11, d, 10).getTime(), endedAt: new Date(2026, 11, d, 11).getTime(), routineName: 'R',
+    exercises: [{ exerciseId: 'pull-up', skipped: false, snap: { name: 'Pull-up', ko: '풀업', mode: 'bodyweight' }, sets: [{ type: 'work', weight: 0, reps, done: true }] }] });
+  const a = sess(3, 10), b = sess(6, 10);
+  assert.equal(L.sessionStats(a, log).volume, 700); assert.equal(L.sessionStats(b, log).volume, 800);
+  assert.equal(L.sessionStats(a, 75).volume, 750, 'a number still works');
+  assert.equal(L.lifetimeVolume([a, b], log), 1500);
+  assert.deepEqual(L.exerciseSeries([a, b], 'pull-up', log).map((p) => p.volume), [700, 800]);
+  const rows = L.toCSV([a, b], log).replace('﻿', '').split('\r\n');
+  assert.equal(rows[0].split(',').at(-1), 'bodyweight_kg');
+  assert.equal(rows[1].split(',').at(-1), '70'); assert.equal(rows[2].split(',').at(-1), '80');
+  assert.equal(L.toCSV([sess(3, 10)], []).split('\r\n')[1].split(',').at(-1), '', 'no bodyweight: empty cell');
+});
+
+test('H3 bodyweightTrend: mean of records dated d−6 … d', () => {
+  const t = L.bodyweightTrend([{ date: '2026-12-01', kg: 70 }, { date: '2026-12-04', kg: 72 }, { date: '2026-12-08', kg: 74 }]);
+  assert.deepEqual(t.map((p) => p.avg), [70, 71, 73]);
+  const apia = L.bodyweightTrend([{ date: '2011-12-30', kg: 60 }, { date: '2012-01-05', kg: 62 }]);
+  assert.equal(apia[1].avg, 61, 'a record 6 days earlier counts, whatever the device time zone');
+});
+
+test('H3 parseBodyweight: the whole input must be a number (Codex H3-11)', () => {
+  assert.deepEqual(L.parseBodyweight('72.5'), { kind: 'set', kg: 72.5 });
+  assert.deepEqual(L.parseBodyweight(' 72,5 '), { kind: 'set', kg: 72.5 });
+  assert.deepEqual(L.parseBodyweight(''), { kind: 'clear' }); assert.deepEqual(L.parseBodyweight('0'), { kind: 'clear' });
+  for (const x of ['72kg', '0abc', '7 2', '-1', '400', '1e2', '.5', 'abc', '0.' + '0'.repeat(400) + '1']) assert.deepEqual(L.parseBodyweight(x), { kind: 'bad' }, x.slice(0, 12));
+  assert.deepEqual(L.parseBodyweight('0.00'), { kind: 'clear' });
+});
+
+test('H3 validateBackup: bodyLog optional; entries need a real date and 0 < kg < 400', () => {
+  const b = (bodyLog) => JSON.parse(JSON.stringify({ app: L.APP_ID, schema: 1, data: { exercises: {}, routines: {}, sessions: [], bodyLog } })); // as read from a file
+  assert.equal(L.validateBackup(b(undefined)), null); assert.equal(L.validateBackup(b([])), null);
+  assert.equal(L.validateBackup(b([{ date: '2026-12-07', kg: 72.4 }])), null);
+  for (const bad of [null, {}, [{ date: '2026-02-30', kg: 70 }], [{ date: '2026-12-07', kg: '72' }], [{ date: '2026-12-07', kg: 400 }], [null]]) assert.ok(L.validateBackup(b(bad)), JSON.stringify(bad));
+});
+
+test('H3 code inspection: undatable session gets no bodyweight; long logs; settings types in backups', () => {
+  const log = [{ date: '2026-12-01', kg: 70 }];
+  assert.equal(L.bodyweightAt(log, 8640000000000001), 0); assert.equal(L.bodyweightAt(log, NaN), 0); // Codex H3-R06
+  const long = Array.from({ length: 20000 }, (_, i) => ({ date: L.dayKeyAdd('1970-01-01', i), kg: 60 + (i % 7) }));
+  const t0 = Date.now(), tr = L.bodyweightTrend(long);
+  assert.ok(Date.now() - t0 < 1000, 'sliding window'); assert.equal(tr.at(-1).avg, 63); // Codex H3-R09
+  const b = (settings) => ({ app: L.APP_ID, schema: 1, data: { exercises: {}, routines: {}, sessions: [], settings } }); // Codex H3-R01
+  assert.equal(L.validateBackup(b({ alarmVol: 6, barWeight: 20, warmupRest: 45, plates: [20, 10], dumbbells: [2, 4], bodyweight: '72', weekGoal: '3' })), null);
+  for (const bad of [{ alarmVol: '<img src=x onerror=alert(1)>' }, { barWeight: 'x' }, { warmupRest: null, plates: ['<b>'] }, { dumbbells: 5 }, []]) assert.ok(L.validateBackup(b(bad)), JSON.stringify(bad));
+});

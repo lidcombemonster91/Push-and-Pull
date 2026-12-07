@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/logic.test.mjs tests/session.test.mjs",
+    "test": "node --test tests/logic.test.mjs tests/session.test.mjs && TZ=Pacific/Apia node --test tests/logic.test.mjs",
     "serve": "node tests/serve.mjs",
     "e2e": "node tests/e2e.mjs",
     "robust": "node tests/robustness.mjs",
-    "verify": "npm test && node tests/e2e.mjs && node tests/robustness.mjs && node tests/i18n.mjs && node tests/history.mjs && node tests/themes.mjs && node tests/flows.mjs && node tests/warmup.mjs && node tests/sets.mjs && node tests/update.mjs",
+    "verify": "npm test && node tests/e2e.mjs && node tests/robustness.mjs && node tests/i18n.mjs && node tests/history.mjs && node tests/themes.mjs && node tests/flows.mjs && node tests/warmup.mjs && node tests/sets.mjs && node tests/bodyweight.mjs && node tests/update.mjs",
     "i18n": "node tests/i18n.mjs",
     "history": "node tests/history.mjs",
     "themes": "node tests/themes.mjs",

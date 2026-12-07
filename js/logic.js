@@ -70,6 +70,69 @@ export function ymd(t) {
   const d = new Date(t);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+// ---------- H3 bodyweight log: [{ date: 'YYYY-MM-DD', kg }] ----------
+// Day keys are calendar dates. All arithmetic on them is UTC Gregorian, so it never depends on this device's time zone
+// (DST, skipped civil days such as 2011-12-30 in Pacific/Apia: Codex H3-04).
+const DAY = 86400000, HALF_DAY_MS = 12 * 3600 * 1000;
+const keyParts = (k) => k.split('-').map(Number);
+const utcKey = (ms) => { const d = new Date(ms); return `${String(d.getUTCFullYear()).padStart(4, '0')}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
+export function isDayKey(k) {
+  if (typeof k !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(k)) return false;
+  const [y, m, d] = keyParts(k), ms = Date.UTC(y, m - 1, d);
+  if (!Number.isFinite(ms)) return false;
+  const x = new Date(ms);
+  return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === d;
+}
+export const dayKeyAdd = (k, n) => { const [y, m, d] = keyParts(k); return utcKey(Date.UTC(y, m - 1, d + n)); };
+export const dayOrdinal = (k) => { const [y, m, d] = keyParts(k); return Date.UTC(y, m - 1, d) / DAY; };
+export const validKg = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 400;
+/** The date of t in the latest time zone (UTC−12): no supported zone's local date of t is earlier (Codex H3-01).
+ *  null when t can't be turned into a valid day key (Codex H3-09). */
+export function earliestDayKey(t) {
+  if (!Number.isFinite(t) || !Number.isFinite(new Date(t).getTime()) || !Number.isFinite(new Date(t - HALF_DAY_MS).getTime())) return null;
+  const k = new Date(t - HALF_DAY_MS).toISOString().slice(0, 10);
+  return isDayKey(k) ? k : null;
+}
+/** Sorted by date, one entry per date (the last one wins), invalid entries dropped. */
+export function normalizeBodyLog(log) {
+  const by = new Map();
+  for (const e of Array.isArray(log) ? log : []) if (e && isDayKey(e.date) && validKg(e.kg)) by.set(e.date, { date: e.date, kg: e.kg });
+  return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+export const latestBodyweight = (log) => (log?.length ? log[log.length - 1].kg : 0);
+/** Bodyweight that applies on the local day of t: the latest record on or before it; 0 (added weight only) if none. */
+export function bodyweightAt(log, t) {
+  if (!log?.length || !Number.isFinite(new Date(t).getTime())) return 0; // an undatable session gets none (Codex H3-R06)
+  const k = ymd(t);
+  let lo = 0, hi = log.length; // binary search: first record after k (Codex H3-IR-10)
+  while (lo < hi) { const m = (lo + hi) >> 1; if (log[m].date <= k) lo = m + 1; else hi = m; }
+  return lo ? log[lo - 1].kg : 0;
+}
+/** Volume helpers take a number (one bodyweight for everything, as before) or a log (per session). */
+export const bwFor = (bw, t) => (Array.isArray(bw) ? bodyweightAt(bw, t) : +bw || 0);
+/** 7-day moving average at each record: mean of records dated d−6 … d. Log sorted by date (normalizeBodyLog);
+ *  one pass with a sliding window, so a long log stays cheap (Codex H3-R09). */
+export function bodyweightTrend(log) {
+  const out = []; let lo = 0, sum = 0;
+  for (let i = 0; i < log.length; i++) {
+    sum += log[i].kg;
+    const from = dayKeyAdd(log[i].date, -6);
+    while (log[lo].date < from) sum -= log[lo++].kg;
+    out.push({ date: log[i].date, kg: log[i].kg, avg: +(sum / (i - lo + 1)).toFixed(2) });
+  }
+  return out;
+}
+/** Bodyweight input (Settings / Progress): the whole trimmed text must be a number, decimal comma ok (Codex H3-11).
+ *  { kind: 'set', kg } | { kind: 'clear' } (blank or exactly 0) | { kind: 'bad' } */
+export function parseBodyweight(text) {
+  const t = String(text ?? '').trim().replace(',', '.');
+  if (t === '') return { kind: 'clear' };
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return { kind: 'bad' }; // at most 3 decimals: what we store redraws as typed (Codex H3-IR-13)
+  if (/^0+(\.0+)?$/.test(t)) return { kind: 'clear' }; // exactly zero by its digits: 0.0…01 underflowing to 0 is not a clear (Codex H3-R11)
+  const v = Number(t);
+  return validKg(v) ? { kind: 'set', kg: v } : { kind: 'bad' };
+}
+
 export function weekStart(t) {
   const d = new Date(t);
   // go to Monday's calendar date first, then take its local midnight: a DST-skipped Sunday midnight
@@ -95,12 +158,13 @@ export const doneWork = (ex) => (ex.sets || []).filter((s) => s.done && isMain(s
 export const doneCounted = (ex) => (ex.sets || []).filter((s) => s.done && isCounted(s) && s.reps > 0);
 
 export function sessionStats(sess, bodyweight = 0) {
+  const bw = bwFor(bodyweight, sess.startedAt);
   let volume = 0, sets = 0, prs = 0;
   for (const ex of sess.exercises) {
     if (ex.skipped) continue;
     for (const s of ex.sets) {
       if (!s.done) continue;
-      if (isCounted(s)) { sets++; volume += setVolume(s, ex.snap.mode, bodyweight); }
+      if (isCounted(s)) { sets++; volume += setVolume(s, ex.snap.mode, bw); }
       if (isPRSet(s)) prs++;
     }
   }
@@ -224,11 +288,12 @@ export function exerciseSeries(sessions, exerciseId, bodyweight = 0) {
     const ws = exs.flatMap(doneWork);
     if (!ws.length) continue;
     const cs = exs.flatMap((e) => doneCounted(e).map((x) => [x, e.snap.mode]));
+    const bw = bwFor(bodyweight, s.startedAt); // once per session (Codex H3-IR-10)
     pts.push({
       t: s.startedAt,
       maxW: Math.max(...ws.map((x) => x.weight || 0)),
       e1rm: Math.max(0, ...ws.map((x) => e1rm(x.weight, x.reps))),
-      volume: cs.reduce((a, [x, mode]) => a + setVolume(x, mode, bodyweight), 0),
+      volume: cs.reduce((a, [x, mode]) => a + setVolume(x, mode, bw), 0),
       reps: Math.max(...ws.map((x) => x.reps)),
       totalReps: cs.reduce((a, [x]) => a + x.reps, 0),
     });
@@ -257,13 +322,14 @@ const csvCell = (v) => {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
 export function toCSV(sessions, bodyweight = 0) {
-  const head = ['date', 'start', 'routine', 'exercise', 'exercise_ko', 'weight_mode', 'set', 'type', 'weight_kg', 'reps', 'rir', 'completed', 'volume_kg', 'est_1rm', 'pr', 'exercise_note', 'session_note', 'condition', 'fatigue', 'satisfaction'];
+  const head = ['date', 'start', 'routine', 'exercise', 'exercise_ko', 'weight_mode', 'set', 'type', 'weight_kg', 'reps', 'rir', 'completed', 'volume_kg', 'est_1rm', 'pr', 'exercise_note', 'session_note', 'condition', 'fatigue', 'satisfaction', 'bodyweight_kg'];
   const rows = [head];
   for (const s of [...sessions].sort((a, b) => a.startedAt - b.startedAt)) {
     if (s.status !== 'done') continue;
+    const bw = bwFor(bodyweight, s.startedAt);
     for (const ex of s.exercises) {
       ex.sets.forEach((st, i) => {
-        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, ex.snap.mode, i + 1, st.type, st.weight ?? '', st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && isCounted(st) ? +setVolume(st, ex.snap.mode, bodyweight).toFixed(2) : '', st.done ? e1rm(st.weight, st.reps) || '' : '', isPRSet(st) ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '']);
+        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, ex.snap.mode, i + 1, st.type, st.weight ?? '', st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && isCounted(st) ? +setVolume(st, ex.snap.mode, bw).toFixed(2) : '', st.done ? e1rm(st.weight, st.reps) || '' : '', isPRSet(st) ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '', bw || '']);
       });
     }
   }
@@ -321,6 +387,12 @@ export function validateBackup(o) {
     if (!r || !str(r.name) || !isArr(r.items) || r.items.some((i) => !i || !str(i.exerciseId) || ![i.sets, i.repMin, i.repMax, i.rest].every(Number.isFinite) || badRir(i.rir))) return '루틴 데이터 중 손상된 항목이 있습니다.';
   }
   if (d.routineOrder != null && !isArr(d.routineOrder)) return '루틴 순서 데이터가 손상되었습니다.';
+  // settings shown in Settings must be the right type, so a backup can't inject markup there (Codex H3-R01).
+  // settings.bodyweight is not checked: it is only a mirror, rebuilt from bodyLog (an odd legacy value is simply not moved)
+  const st = d.settings;
+  if (st != null && (typeof st !== 'object' || isArr(st) || ['alarmVol', 'barWeight', 'warmupRest'].some((k) => st[k] != null && !Number.isFinite(st[k]))
+    || ['plates', 'dumbbells'].some((k) => k in st && (!isArr(st[k]) || !st[k].every(Number.isFinite))))) return '설정 데이터가 손상되었습니다.';
+  if ('bodyLog' in d && (!isArr(d.bodyLog) || d.bodyLog.some((e) => !e || !isDayKey(e.date) || !validKg(e.kg)))) return '체중 기록이 손상되었습니다.';
   for (const s of d.sessions) {
     if (!s || !str(s.id) || !Number.isFinite(s.startedAt) || !isArr(s.exercises) || !['done', 'active'].includes(s.status)) return '운동 기록 중 손상된 항목이 있습니다.';
     for (const e of s.exercises) {
