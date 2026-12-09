@@ -5,12 +5,16 @@ const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/a
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
+// only this app's old caches (pp-v<number>): another app on the same GitHub Pages origin keeps its own (Codex H3-IR-06)
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^pp-v\d+$/.test(k) && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // the update button's version check must reach the server, never a cached copy (Codex LB-05)
+  if (url.pathname.endsWith('/sw.js')) return e.respondWith(fetch(req));
   // stale-while-revalidate: instant offline start, refresh in background
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {

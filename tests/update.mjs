@@ -23,6 +23,7 @@ await p.reload(); await p.waitForSelector('nav'); await p.click('[data-a=tab][da
 const v1 = await build(); assert.ok(v1); ok(`installed and controlled by the service worker (${v1})`);
 await p.click('[data-a=tab][data-id=today]'); await p.click('[data-a=openStart]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel');
 await p.fill('[data-c=wInput]', '20'); await p.dispatchEvent('[data-c=wInput]', 'change'); await p.click('[data-a=complete]');
+await p.evaluate(async () => { for (const n of ['other-app', 'pp-photos']) await (await caches.open(n)).put('other.txt', new Response('x')); }); // another app on the same origin (Codex H3-IR-06)
 // "deploy" a new version: new build id in app.js + sw.js (HTTP cache still holds the old files for 10 minutes)
 for (const [f, a, z] of [['js/app.js', `const BUILD = '${v1}'`, "const BUILD = 'pp-next'"], ['sw.js', `const VERSION = '${v1}'`, "const VERSION = 'pp-next'"]]) {
   const fp = path.join(site, f); const s = fs.readFileSync(fp, 'utf8'); assert.ok(s.includes(a), f); fs.writeFileSync(fp, s.replace(a, z));
@@ -37,6 +38,7 @@ const settingsBuild = async () => { try { await p.waitForFunction(() => window._
 let seen = null; for (const end = Date.now() + 15000; Date.now() < end && (seen = await settingsBuild()) !== 'pp-next';) await p.waitForTimeout(200);
 assert.equal(seen, 'pp-next'); ok('after a deploy, opening the app once switches to the new version (no reinstall)');
 assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')).sessions[0].exercises[0].sets[0].done), true); ok('workout in progress survives the update');
+assert.ok(await p.evaluate(async () => { const k = await caches.keys(); return k.includes('other-app') && k.includes('pp-photos'); })); ok("the new service worker keeps another app's cache on the same origin (H3-IR-06)");
 await b.close(); srv.close(); fs.rmSync(site, { recursive: true, force: true });
 
 // ---- "업데이트 확인" button: one tap installs a newer server version; same version says "up to date"
@@ -56,16 +58,23 @@ await b.close(); srv.close(); fs.rmSync(site, { recursive: true, force: true });
   await q.click('[data-a=tab][data-id=settings]'); const cur = await bld();
   await q.click('[data-a=checkUpdate]'); await q.waitForFunction(() => /최신 버전이에요/.test(document.getElementById('toast').textContent));
   ok(`button on the newest version says "최신 버전이에요 (${cur})"`);
+  assert.equal(await q.evaluate(async () => { for (const k of await caches.keys()) if ((await (await caches.open(k)).keys()).some((r) => new URL(r.url).pathname.endsWith('/sw.js'))) return k; return null; }), null);
+  ok('the version check is never kept in the offline cache, so the next check sees a new deploy (LB-05)');
   await q.click('[data-a=tab][data-id=today]'); await q.click('[data-a=openStart]'); await q.click('[data-a=doStart]'); await q.waitForSelector('.panel');
   await q.fill('[data-c=wInput]', '22'); await q.dispatchEvent('[data-c=wInput]', 'change'); await q.click('[data-a=complete]');
   for (const [f, a, z] of [['js/app.js', `const BUILD = '${cur}'`, "const BUILD = 'pp-button'"], ['sw.js', `const VERSION = '${cur}'`, "const VERSION = 'pp-button'"]]) {
     const fp = path.join(site2, f); fs.writeFileSync(fp, fs.readFileSync(fp, 'utf8').replace(a, z));
   }
+  // another app on the same origin: its own service worker scope and cache must survive the button (Codex H3-IR-06)
+  fs.mkdirSync(path.join(site2, 'other')); fs.writeFileSync(path.join(site2, 'other', 'sw.js'), '');
+  await q.evaluate(async () => { await navigator.serviceWorker.register('other/sw.js', { scope: 'other/' }); for (const n of ['other-app', 'pp-photos']) await (await caches.open(n)).put('other.txt', new Response('x')); });
   await q.click('[data-a=exitWorkout]'); await q.click('[data-a=tab][data-id=settings]');
   await Promise.all([q.waitForNavigation(), q.click('[data-a=checkUpdate]')]); await q.waitForSelector('main'); await q.waitForFunction(() => window.__pp);
   await q.evaluate(() => { window.__pp.ui.inWorkout = false; window.__pp.ui.tab = 'settings'; window.__pp.render(); });
   assert.equal(await bld(), 'pp-button'); ok('newer version on the server: ONE tap installs it (even inside the 10-min HTTP cache window)');
   assert.equal(await q.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')).sessions[0].exercises[0].sets[0].weight), 22); ok('workout data untouched by the update button');
   await q.evaluate(() => navigator.serviceWorker.ready); assert.ok(await q.evaluate(async () => (await caches.keys()).includes('pp-button'))); ok('offline cache rebuilt for the new version');
+  assert.deepEqual(await q.evaluate(async () => [(await caches.keys()).includes('other-app') && (await caches.keys()).includes('pp-photos'), (await navigator.serviceWorker.getRegistrations()).some((r) => r.scope.endsWith('/other/'))]), [true, true]);
+  ok("the update button leaves another app's cache and service worker alone (H3-IR-06)");
   await b2.close(); srv2.close(); fs.rmSync(site2, { recursive: true, force: true });
 }

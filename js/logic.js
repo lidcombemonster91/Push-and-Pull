@@ -242,17 +242,31 @@ export function fitToTime(items, minutes, workSec = 40) {
   return { items: out, removedSets, dropped };
 }
 
-// Barbell plate calculator. plates in kg.
+// Barbell plate calculator. plates in kg. Worked in whole grams divided by the plates' common step (250 g for the usual
+// set), so plates such as 1.125 kg stay exact and the search stays small. Big plates first, as before; when that can't
+// hit the target exactly (10 + 6 kg plates: 44 kg = 6 + 6 per side), an exact search finds the load with the fewest
+// plates (bigger plates on ties), or else the heaviest load under the target. Past the work budget: big plates first.
+const gcd = (x, y) => { while (y) [x, y] = [y, x % y]; return x; };
 export function plateCalc(target, bar, plates) {
   const side = (target - bar) / 2;
   if (!(target > 0) || side < 0) return { ok: false, perSide: [], achieved: bar, remainder: Math.max(0, side), error: target < bar ? '바 무게보다 가벼워요' : '무게를 입력하세요' };
-  let rem = Math.round(side * 1000) / 1000;
-  const perSide = [];
-  for (const p of [...plates].sort((a, b) => b - a)) {
-    const c = Math.floor(rem / p + 1e-9);
-    if (c > 0) { perSide.push({ plate: p, count: c }); rem = Math.round((rem - c * p) * 1000) / 1000; }
+  const sideG = Math.floor(side * 1000 + 1e-6), kg = new Map(); // gram size -> the plate as entered
+  for (const p of Array.isArray(plates) ? plates : []) { const g = typeof p === 'number' && p > 0 ? Math.round(p * 1000) : 0; if (g > 0 && g <= sideG && !kg.has(g)) kg.set(g, p); }
+  const step = [...kg.keys()].reduce(gcd, 0) || 1, ps = [...kg.keys()].map((g) => g / step).sort((x, y) => y - x);
+  const sU = Math.floor(sideG / step);
+  let used = new Map(), rem = sU;
+  for (const p of ps) { const c = Math.floor(rem / p); if (c) { used.set(p, c); rem -= c * p; } }
+  if (rem && ps.length && (sU + 1) * ps.length <= DP_BUDGET) {
+    const cnt = new Int32Array(sU + 1).fill(-1), from = new Int32Array(sU + 1); cnt[0] = 0;
+    for (let s = 1; s <= sU; s++) for (const p of ps) if (p <= s && cnt[s - p] >= 0 && (cnt[s] < 0 || cnt[s - p] + 1 < cnt[s])) { cnt[s] = cnt[s - p] + 1; from[s] = p; }
+    let best = sU; while (best > 0 && cnt[best] < 0) best--;
+    used = new Map();
+    for (let s = best; s > 0; s -= from[s]) used.set(from[s], (used.get(from[s]) || 0) + 1);
   }
-  return { ok: rem === 0, perSide, remainder: rem, achieved: +(target - rem * 2).toFixed(3) };
+  const perSide = [...used].sort((x, y) => y[0] - x[0]).map(([u, count]) => ({ plate: kg.get(u * step), count }));
+  const load = perSide.reduce((t, x) => t + x.plate * x.count, 0);
+  const remainder = Math.round((side - load) * 1000) / 1000;
+  return { ok: remainder === 0, perSide, remainder, achieved: +(bar + load * 2).toFixed(3) };
 }
 
 export function inPeriod(sessions, period, now = Date.now()) {
@@ -329,7 +343,7 @@ export function toCSV(sessions, bodyweight = 0) {
     const bw = bwFor(bodyweight, s.startedAt);
     for (const ex of s.exercises) {
       ex.sets.forEach((st, i) => {
-        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, ex.snap.mode, i + 1, st.type, st.weight ?? '', st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && isCounted(st) ? +setVolume(st, ex.snap.mode, bw).toFixed(2) : '', st.done ? e1rm(st.weight, st.reps) || '' : '', isPRSet(st) ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '', bw || '']);
+        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, ex.snap.mode, i + 1, st.type, st.weight ?? '', st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && !ex.skipped && isCounted(st) ? +setVolume(st, ex.snap.mode, bw).toFixed(2) : '', st.done ? e1rm(st.weight, st.reps) || '' : '', isPRSet(st) ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '', bw || '']);
       });
     }
   }
@@ -381,7 +395,8 @@ export function validateBackup(o) {
   if (!Array.isArray(d.sessions)) return '운동 기록 데이터가 손상되었습니다.';
   const isArr = Array.isArray, str = (v) => typeof v === 'string', optNum = (v) => v == null || Number.isFinite(v);
   for (const [id, e] of Object.entries(d.exercises)) {
-    if (!e || !str(e.name) || !str(e.ko) || !isArr(e.primary) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)) return '운동 라이브러리 중 손상된 항목이 있습니다.';
+    if (!e || !str(e.name) || !str(e.ko) || !isArr(e.primary) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)
+      || ('alts' in e && (!isArr(e.alts) || !e.alts.every(str)))) return '운동 라이브러리 중 손상된 항목이 있습니다.';
   }
   for (const r of Object.values(d.routines)) {
     if (!r || !str(r.name) || !isArr(r.items) || r.items.some((i) => !i || !str(i.exerciseId) || ![i.sets, i.repMin, i.repMax, i.rest].every(Number.isFinite) || badRir(i.rir))) return '루틴 데이터 중 손상된 항목이 있습니다.';

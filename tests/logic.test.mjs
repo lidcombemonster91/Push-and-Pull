@@ -515,3 +515,45 @@ test('H3 code inspection: undatable session gets no bodyweight; long logs; setti
   assert.equal(L.validateBackup(b({ alarmVol: 6, barWeight: 20, warmupRest: 45, plates: [20, 10], dumbbells: [2, 4], bodyweight: '72', weekGoal: '3' })), null);
   for (const bad of [{ alarmVol: '<img src=x onerror=alert(1)>' }, { barWeight: 'x' }, { warmupRest: null, plates: ['<b>'] }, { dumbbells: 5 }, []]) assert.ok(L.validateBackup(b(bad)), JSON.stringify(bad));
 });
+
+// ---- leftover bugs (2026-12-09)
+test('plateCalc finds exact loads greedy misses (unusual plate sets)', () => {
+  let r = L.plateCalc(44, 20, [10, 6]); // 12 per side = 6 + 6, greedy took 10 and got stuck
+  assert.ok(r.ok); assert.equal(r.achieved, 44); assert.deepEqual(r.perSide, [{ plate: 6, count: 2 }]);
+  r = L.plateCalc(60, 20, [15, 10]); // 20 per side = 10 + 10
+  assert.ok(r.ok); assert.deepEqual(r.perSide, [{ plate: 10, count: 2 }]);
+  r = L.plateCalc(70, 20, [20, 15, 10]); // 25 per side: greedy 20 fails; fewest plates, bigger on ties = 15 + 10
+  assert.ok(r.ok); assert.deepEqual(r.perSide, [{ plate: 15, count: 1 }, { plate: 10, count: 1 }]);
+  r = L.plateCalc(47, 20, [10, 6]); // 13.5 per side impossible: closest below is 12 per side
+  assert.equal(r.ok, false); assert.equal(r.achieved, 44); assert.equal(r.remainder, 1.5);
+  r = L.plateCalc(20.5, 20, [10]); // only the bar fits
+  assert.equal(r.ok, false); assert.equal(r.achieved, 20); assert.deepEqual(r.perSide, []);
+});
+
+test('CSV: sets of a skipped exercise have no volume, like the session volume (H3-IR-08)', () => {
+  const s = mkSess('a', new Date(2026, 0, 5, 7, 30).getTime(), 'e', [mkSet(20, 10)], { skipped: true });
+  s.exercises.push({ exerciseId: 'f', snap: { name: 'Y', ko: '와이', mode: 'machine', primary: [] }, sets: [mkSet(30, 10)] });
+  assert.equal(L.sessionStats(s).volume, 300);
+  const rows = L.toCSV([s]).split('\r\n').slice(1).map((r) => r.split(','));
+  const vi = L.toCSV([]).replace('﻿', '').split(',').indexOf('volume_kg');
+  assert.deepEqual(rows.map((r) => r[vi]), ['', '300']);
+});
+
+test('validateBackup: exercise alts must be a list of ids (H3-IR-02)', () => {
+  const ex = { name: 'A', ko: '에이', primary: ['가슴'], mode: 'total', sets: 3, repMin: 8, repMax: 12, rest: 60, inc: 2 };
+  const mk = (e) => ({ app: L.APP_ID, schema: 1, data: { exercises: { a: e }, routines: {}, sessions: [] } });
+  assert.equal(L.validateBackup(mk(ex)), null);
+  assert.equal(L.validateBackup(mk({ ...ex, alts: ['b'] })), null);
+  for (const alts of ['b', 5, null, { b: 1 }, [1], [null]]) assert.ok(L.validateBackup(mk({ ...ex, alts })), JSON.stringify(alts));
+});
+
+test('plateCalc: inspection round 1 (Codex LB-02, LB-06, LB-07)', () => {
+  let t = Date.now(), r = L.plateCalc(1e9, 20, []); // no usable plate + a huge pasted target: bare bar, at once
+  assert.ok(Date.now() - t < 50); assert.equal(r.achieved, 20); assert.deepEqual(r.perSide, []);
+  t = Date.now(); r = L.plateCalc(1e9, 20, [25, 20, 15, 10, 5, 2.5, 1.25]); assert.ok(Date.now() - t < 200);
+  r = L.plateCalc(22.25, 20, [1.125]); // plates that aren't whole 10 g stay exact
+  assert.ok(r.ok); assert.deepEqual(r.perSide, [{ plate: 1.125, count: 1 }]);
+  r = L.plateCalc(22.26, 20, [1.125]); assert.equal(r.ok, false); assert.equal(r.achieved, 22.25); assert.deepEqual(r.perSide, [{ plate: 1.125, count: 1 }]);
+  r = L.plateCalc(22, 20, Array.from({ length: 51 }, (_, i) => 51 - i)); assert.ok(r.ok); // every plate counts, not the first 50
+  r = L.plateCalc(860, 20, Array.from({ length: 24 }, (_, i) => 41 - i)); assert.ok(r.ok); assert.equal(r.achieved, 860);
+});

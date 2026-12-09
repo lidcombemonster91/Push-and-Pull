@@ -469,6 +469,7 @@ export const EN_DICT = {
  "이 작업은 되돌릴 수 없습니다.": "This can't be undone.",
  "모두 삭제": "Delete everything",
  "초기화했습니다": "All data erased",
+ "초기화했지만 이전 데이터 복사본을 다 지우지 못했어요. 한 번 더 초기화해 보세요.": "Data erased, but some copies of the old data are still here. Try erasing once more.",
  "파일을 내보냈습니다": "File exported",
  "내보내기에 실패했습니다": "Export failed",
  "올바른 숫자를 입력하세요": "Enter a valid number",

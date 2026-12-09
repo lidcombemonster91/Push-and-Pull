@@ -68,7 +68,14 @@ function adopt(d) {
   });
   S.routineOrder = (S.routineOrder || []).filter((id) => S.routines[id]);
   for (const id of Object.keys(S.routines)) if (!S.routineOrder.includes(id)) S.routineOrder.push(id);
-  if (S.activeId && !S.sessions.find((s) => s.id === S.activeId && s.status === 'active')) S.activeId = null;
+  // the active session must hold at least one exercise: the workout screen draws the current one (Codex H3-IR-04)
+  // and a whole-number cursor within them (Codex LB-09); a dropped workout takes its rest timer with it (LB-08)
+  const act = S.activeId && S.sessions.find((s) => s.id === S.activeId && s.status === 'active');
+  if (act && !act.exercises?.length) S.sessions = S.sessions.filter((s) => s !== act);
+  if (!act || !act.exercises?.length) { S.activeId = null; S.timer = null; }
+  else { const c = Math.floor(act.curEx); act.curEx = Number.isFinite(c) ? Math.min(Math.max(c, 0), act.exercises.length - 1) : 0; }
+  // alternatives that are not a list of ids (data saved before backups checked them) stop the migration (Codex H3-IR-02)
+  for (const e of Object.values(S.exercises)) if (e && typeof e === 'object' && 'alts' in e && !(Array.isArray(e.alts) && e.alts.every((a) => typeof a === 'string'))) e.alts = [];
   S.schema = SCHEMA;
 }
 
@@ -189,20 +196,26 @@ function rollback(prev) {
   try { localStorage.setItem(KEY, prev); } catch (_) {}
 }
 
-/** Erase everything. Returns false (data unchanged) when the empty document can't be stored (Codex H3-R03).
- *  On success the app's own recovery copies go too, so no workout or bodyweight history stays behind (Codex H3-R04). */
+/** Erase everything. ok false (data unchanged) when the empty document can't be stored (Codex H3-R03).
+ *  On success the app's own recovery copies go too, so no workout or bodyweight history stays behind (Codex H3-R04);
+ *  leftover = how many of them are still there afterwards, so the user can be told (Codex H3-IR-07). */
 export function resetAll() {
   const prev = JSON.stringify(S);
   for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, { schema: SCHEMA, settings: defaultSettings(), sessions: [], bodyLog: [], activeId: null, timer: null, meta: { createdAt: Date.now(), updatedAt: Date.now() } });
   seed();
-  if (!save()) { rollback(prev); return false; }
+  if (!save()) { rollback(prev); return { ok: false, leftover: 0 }; }
+  const own = () => {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === KEY + ':before-restore' || k?.startsWith(KEY + ':corrupt-')) out.push(k); }
+    return out;
+  };
+  let leftover = 0;
   try {
-    const own = [];
-    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === KEY + ':before-restore' || k?.startsWith(KEY + ':corrupt-')) own.push(k); }
-    for (const k of own) localStorage.removeItem(k);
-  } catch (_) {}
-  return true;
+    for (const k of own()) try { localStorage.removeItem(k); } catch (_) {}
+    leftover = own().length;
+  } catch (_) { leftover = 1; } // storage can't even be listed: not sure the copies are gone (Codex LB-10)
+  return { ok: true, leftover };
 }
 
 // ---------- Rest timer (timestamp based => survives lock screen / app switch / reload) ----------

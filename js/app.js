@@ -1174,13 +1174,17 @@ const A = {
     } catch (_) {}
     if (!latest) return toast(tr('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.'), 'bad');
     if (latest === BUILD) return toast(tr('최신 버전이에요 ({v})', { v: BUILD }));
-    // New version: drop the cached app files (NOT the workout data in localStorage) and load fresh.
+    // New version. The workout data in localStorage is never touched. With a service worker in charge, take the normal
+    // update path: the new worker installs fresh files (cache: 'reload'), takes over, and the page reloads itself on
+    // controllerchange. Clearing caches and reloading by hand loaded the old files from the HTTP cache (Codex LB-05)
+    // and could remove other apps' workers and caches on the same origin (Codex H3-IR-06).
     toast(tr('{v}(으)로 업데이트하는 중…', { v: latest }));
     save();
     try {
-      for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister();
-      for (const k of (await caches?.keys?.()) || []) await caches.delete(k);
-      // refresh the browser's HTTP cache too (GitHub Pages: max-age=600), using the NEW file list
+      const reg = navigator.serviceWorker?.controller && (await navigator.serviceWorker.getRegistration());
+      if (reg) { await reg.update(); setTimeout(() => location.reload(), 15000); return; } // reload anyway if the takeover never comes
+    } catch (_) {}
+    try { // no worker in charge: refresh the browser's HTTP cache (GitHub Pages: max-age=600) using the NEW file list
       const shell = JSON.parse((txt.match(/const SHELL = (\[[^\]]*\])/)?.[1] || '[]').replace(/'/g, '"'));
       await Promise.all(shell.map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
     } catch (_) {}
@@ -1204,7 +1208,7 @@ const A = {
   exportCsv: () => { if (!finished().length) return toast(tr('내보낼 운동 기록이 없습니다'), 'bad'); download(L.toCSV(S.sessions, S.bodyLog), `push-and-pull-${ymd(Date.now())}.csv`, 'text/csv;charset=utf-8'); },
   importPick: () => document.getElementById('file').click(),
   restoreDef: () => { const n = restoreDefaults(); toast(n ? `${tr('기본 항목')} ${n}${tr('개를 복원했습니다')}` : tr('복원할 기본 항목이 없습니다')); render(); },
-  resetAll: () => confirmSheet(tr('모든 데이터를 초기화할까요?'), tr('운동 기록, 루틴, 설정이 모두 삭제됩니다. 먼저 JSON 백업을 권장합니다.'), tr('다음'), () => confirmSheet(tr('정말 삭제할까요?'), tr('이 작업은 되돌릴 수 없습니다.'), tr('모두 삭제'), () => { ui.sheet = null; if (!resetAll()) { render(); return; } ui.inWorkout = false; ui.tab = 'today'; render(); toast(tr('초기화했습니다')); })),
+  resetAll: () => confirmSheet(tr('모든 데이터를 초기화할까요?'), tr('운동 기록, 루틴, 설정이 모두 삭제됩니다. 먼저 JSON 백업을 권장합니다.'), tr('다음'), () => confirmSheet(tr('정말 삭제할까요?'), tr('이 작업은 되돌릴 수 없습니다.'), tr('모두 삭제'), () => { ui.sheet = null; const r = resetAll(); if (!r.ok) { render(); return; } ui.inWorkout = false; ui.tab = 'today'; render(); if (r.leftover) toast(tr('초기화했지만 이전 데이터 복사본을 다 지우지 못했어요. 한 번 더 초기화해 보세요.'), 'bad'); else toast(tr('초기화했습니다')); })),
 };
 function snapshotForm() {
   const g = (id) => document.getElementById(id)?.value ?? '';
