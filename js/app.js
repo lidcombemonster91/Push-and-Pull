@@ -923,10 +923,11 @@ const SHEETS = {
 };
 const sheetState = { pp: null, pl: 2, note: '' };
 const keepPainNote = () => { const el = document.getElementById('painNote'); if (el) sheetState.note = el.value; };
+const fmtKg = (n) => String(+(+n).toFixed(3)); // plates such as 1.125 kg: fmtNum's 2 decimals would show 1.13 (Codex R2-10)
 function plateOut(r) {
   if (r.error) return `<p class="mu">${tr(r.error)}</p>`;
-  const lst = r.perSide.length ? r.perSide.map((p) => `<span class="plate p${String(p.plate).replace('.', '_')}"><b>${fmtNum(p.plate)}</b> × ${p.count}</span>`).join('') : tr('<span class="mu">바만 사용</span>');
-  return `<div class="plates">${lst}</div><p>${r.ok ? `${tr('한쪽 합계')} ${fmtNum((r.achieved - S.settings.barWeight) / 2)}${tr('kg · 총')} <b>${fmtNum(r.achieved)}kg</b>` : `<span class="warnline">${tr('정확히 맞출 수 없어요. 가장 가까운 무게는')} <b>${fmtNum(r.achieved)}kg</b> ${tr('(남는')} ${fmtNum(r.remainder * 2)}kg)</span>`}</p>`;
+  const lst = r.perSide.length ? r.perSide.map((p) => `<span class="plate p${String(p.plate).replace('.', '_')}"><b>${fmtKg(p.plate)}</b> × ${p.count}</span>`).join('') : tr('<span class="mu">바만 사용</span>');
+  return `<div class="plates">${lst}</div><p>${r.ok ? `${tr('한쪽 합계')} ${fmtKg((r.achieved - S.settings.barWeight) / 2)}${tr('kg · 총')} <b>${fmtKg(r.achieved)}kg</b>` : `<span class="warnline">${tr('정확히 맞출 수 없어요. 가장 가까운 무게는')} <b>${fmtKg(r.achieved)}kg</b> ${tr('(남는')} ${fmtKg(r.remainder * 2)}kg)</span>`}</p>`;
 }
 function pickList(q, lib) {
   const k = q.trim().toLowerCase();
@@ -1181,8 +1182,14 @@ const A = {
     toast(tr('{v}(으)로 업데이트하는 중…', { v: latest }));
     save();
     try {
+      // only this app's own worker: a worker of a parent path can control the page too (Codex R2-04)
       const reg = navigator.serviceWorker?.controller && (await navigator.serviceWorker.getRegistration());
-      if (reg) { await reg.update(); setTimeout(() => location.reload(), 15000); return; } // reload anyway if the takeover never comes
+      if (reg && reg.scope === new URL('./', location.href).href) {
+        await reg.update();
+        // the reload comes only from the takeover (it waits for typing to end); no forced reload that could drop an edit (Codex R2-05)
+        setTimeout(() => { if (!swTookOver) toast(tr('업데이트를 끝내지 못했어요. 앱을 닫았다가 다시 열어 보세요.'), 'bad'); }, 15000);
+        return;
+      }
     } catch (_) {}
     try { // no worker in charge: refresh the browser's HTTP cache (GitHub Pages: max-age=600) using the NEW file list
       const shell = JSON.parse((txt.match(/const SHELL = (\[[^\]]*\])/)?.[1] || '[]').replace(/'/g, '"'));
@@ -1208,7 +1215,7 @@ const A = {
   exportCsv: () => { if (!finished().length) return toast(tr('내보낼 운동 기록이 없습니다'), 'bad'); download(L.toCSV(S.sessions, S.bodyLog), `push-and-pull-${ymd(Date.now())}.csv`, 'text/csv;charset=utf-8'); },
   importPick: () => document.getElementById('file').click(),
   restoreDef: () => { const n = restoreDefaults(); toast(n ? `${tr('기본 항목')} ${n}${tr('개를 복원했습니다')}` : tr('복원할 기본 항목이 없습니다')); render(); },
-  resetAll: () => confirmSheet(tr('모든 데이터를 초기화할까요?'), tr('운동 기록, 루틴, 설정이 모두 삭제됩니다. 먼저 JSON 백업을 권장합니다.'), tr('다음'), () => confirmSheet(tr('정말 삭제할까요?'), tr('이 작업은 되돌릴 수 없습니다.'), tr('모두 삭제'), () => { ui.sheet = null; const r = resetAll(); if (!r.ok) { render(); return; } ui.inWorkout = false; ui.tab = 'today'; render(); if (r.leftover) toast(tr('초기화했지만 이전 데이터 복사본을 다 지우지 못했어요. 한 번 더 초기화해 보세요.'), 'bad'); else toast(tr('초기화했습니다')); })),
+  resetAll: () => confirmSheet(tr('모든 데이터를 초기화할까요?'), tr('운동 기록, 루틴, 설정이 모두 삭제됩니다. 먼저 JSON 백업을 권장합니다.'), tr('다음'), () => confirmSheet(tr('정말 삭제할까요?'), tr('이 작업은 되돌릴 수 없습니다.'), tr('모두 삭제'), () => { ui.sheet = null; const r = resetAll(); if (!r) { render(); return; } ui.inWorkout = false; ui.tab = 'today'; render(); if (r.leftover) toast(tr('초기화했지만 이전 데이터 복사본을 다 지우지 못했어요. 한 번 더 초기화해 보세요.'), 'bad'); else toast(tr('초기화했습니다')); })),
 };
 function snapshotForm() {
   const g = (id) => document.getElementById(id)?.value ?? '';
@@ -1343,12 +1350,14 @@ render();
 if (active()) { ui.inWorkout = true; ui.focusPanel = true; wakeLock(true); render(); }
 if (status.corrupt) toast(tr('저장된 데이터를 읽지 못해 새로 시작했습니다. 원본은 보관되어 있습니다.'), 'bad');
 
+let swTookOver = false; // a new worker took over: the update button's wait is over
 if ('serviceWorker' in navigator) {
   // When a new version takes over, reload once so the new files are used right away
   // (only for updates: on the very first install there was no previous controller).
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    swTookOver = true;
     if (!hadController || reloading) return;
     reloading = true;
     const typing = document.activeElement?.matches?.('input, textarea');
