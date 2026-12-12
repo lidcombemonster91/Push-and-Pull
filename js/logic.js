@@ -1,4 +1,5 @@
 // Pure logic: no DOM, no storage. Unit-tested in tests/logic.test.mjs
+import { MUSCLES } from './data.js';
 export const MODES = {
   perHand: '덤벨 개당',
   total: '바벨 총중량',
@@ -488,4 +489,88 @@ export function recoveryAdvice(sessions, now = Date.now()) {
   if (sat.length === 3 && sat.every((s) => s.post.satisfaction <= 2) && !out.length)
     out.push({ level: 'deload', key: 'lowSat', msg: '최근 3회 만족도가 낮았어요. 루틴이나 강도를 점검해 보세요.' });
   return out;
+}
+
+// ---------- H4 muscle recovery (spec: docs/superpowers/specs/2026-12-08-h4-muscle-recovery-map-design.md) ----------
+const HOUR = 3600e3;
+/** Base recovery hours per muscle: large muscles 72 h, small 48 h. */
+export const RECOVERY_BASE_H = { 가슴: 72, 등: 72, 대퇴사두: 72, 햄스트링: 72, 둔근: 72, 어깨: 48, 후면삼각근: 48, 이두: 48, 삼두: 48, 전완: 48, 종아리: 48, 복근: 48 };
+/** Recovery-time factor for s sets: 0.75 up to 3 sets, 1.5 from 10, linear between. */
+export const recoveryK = (s) => (s <= 3 ? 0.75 : s >= 10 ? 1.5 : 0.75 + ((s - 3) * 0.75) / 7);
+/** Recovery duration (ms) of one load of s sets on muscle m. */
+export const recoveryMs = (m, s) => RECOVERY_BASE_H[m] * recoveryK(s) * HOUR;
+/** A timestamp usable for recovery: a finite number that makes a valid Date; otherwise null (Codex H4-03). */
+export const usableTime = (t) => (typeof t === 'number' && Number.isFinite(t) && Number.isFinite(new Date(t).getTime()) ? t : null);
+const MUSCLE_SET = new Set(MUSCLES);
+/** Muscle credits for one exercise: each muscle once, primary (1) over secondary (0.5); junk labels dropped (H4-06, C4-04). */
+export function muscleCredits(snap) {
+  const list = (x) => (Array.isArray(x) ? x.filter((m) => typeof m === 'string' && MUSCLE_SET.has(m)) : []);
+  const w = new Map();
+  for (const m of list(snap?.secondary)) w.set(m, 0.5);
+  for (const m of list(snap?.primary)) w.set(m, 1);
+  return w;
+}
+/** Load events {t, s} per muscle from finished sessions. One per session and muscle, split where the group so far has
+ *  fully recovered before the next set (H4-R3-01). Set time: doneAt; undated sets fall back to endedAt→startedAt, or
+ *  startedAt→endedAt when the muscle also has dated sets in that session (H4-R3-02). */
+export function recoveryEvents(sessions) {
+  const ev = {};
+  for (const sess of Array.isArray(sessions) ? sessions : []) {
+    if (sess?.status !== 'done' || !Array.isArray(sess.exercises)) continue;
+    const st = usableTime(sess.startedAt), en = usableTime(sess.endedAt);
+    const per = new Map();
+    for (const ex of sess.exercises) {
+      if (!ex || ex.skipped || !Array.isArray(ex.sets)) continue;
+      const sets = doneCounted(ex);
+      if (!sets.length) continue;
+      for (const [m, w] of muscleCredits(ex.snap)) {
+        const a = per.get(m) || [];
+        for (const x of sets) a.push({ t: usableTime(x.doneAt), w });
+        per.set(m, a);
+      }
+    }
+    for (const [m, arr] of per) {
+      const mixed = arr.some((x) => x.t != null);
+      const fb = mixed ? st ?? en : en ?? st;
+      const pts = arr.map((x) => ({ t: x.t ?? fb, w: x.w })).filter((x) => x.t != null).sort((a, b) => a.t - b.t);
+      let g = null;
+      for (const p of pts) {
+        if (g && p.t - g.t >= recoveryMs(m, g.s)) { (ev[m] ||= []).push(g); g = null; }
+        if (!g) g = { t: p.t, s: 0 };
+        g.t = p.t; g.s += p.w; // sorted: the latest set is the group's time
+      }
+      if (g) (ev[m] ||= []).push(g);
+    }
+  }
+  return ev;
+}
+export const RECOVERY_WINDOW_MS = 5 * 24 * HOUR; // longest recovery is 72 h × 1.5 = 108 h
+/** { [muscle]: { pct, fullInMs, last: {t, sets} | null } } for every muscle in MUSCLES, as of now. */
+export function muscleRecovery(sessions, now = Date.now()) {
+  const ev = recoveryEvents(sessions), out = {};
+  for (const m of MUSCLES) {
+    const list = (ev[m] || []).filter((e) => e.t >= now - RECOVERY_WINDOW_MS);
+    let fat = 0, full = 0, last = null;
+    for (const e of list) {
+      const T = recoveryMs(m, e.s), rem = Math.min(1, e.s / 4) * Math.max(0, 1 - Math.max(0, now - e.t) / T);
+      if (rem > 0) { fat += rem; full = Math.max(full, e.t + T - now); }
+      if (!last || e.t > last.t) last = { t: e.t, sets: e.s };
+    }
+    const pct = full > 0 ? Math.min(99, Math.round((1 - Math.min(1, fat)) * 100)) : 100; // 100 only when fully recovered (H4-07)
+    out[m] = { pct, fullInMs: full, last };
+  }
+  return out;
+}
+/** Colour band: 'bad' under 50, 'amber' under 80, else 'ok'. */
+export const recoveryBand = (pct) => (pct < 50 ? 'bad' : pct < 80 ? 'amber' : 'ok');
+/** Start-sheet warning: muscles under 80 %, lowest first. {shown: [{m, pct}] (max 3), more} or null (H4-R2-06). */
+export function recoveryWarning(rec, muscles) {
+  const ms = [...new Set((muscles || []).filter((m) => typeof m === 'string' && MUSCLE_SET.has(m)))];
+  const low = ms.filter((m) => rec[m] && rec[m].pct < 80).map((m) => ({ m, pct: rec[m].pct })).sort((a, b) => a.pct - b.pct || MUSCLES.indexOf(a.m) - MUSCLES.indexOf(b.m));
+  return low.length ? { shown: low.slice(0, 3), more: Math.max(0, low.length - 3) } : null;
+}
+/** Local calendar-day difference now − t (0 = today; negative = a future date). */
+export function localDayDiff(t, now = Date.now()) {
+  const a = new Date(t), b = new Date(now);
+  return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
 }

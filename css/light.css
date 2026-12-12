@@ -9,6 +9,7 @@
   --bg: #f2f2f7; --s1: #ffffff; --s2: #e5e5ea; --s3: #d1d1d6; --line: #c6c6c8;
   --tx: #1c1c1e; --mu: #636366; --dim: #5e5e63;
   --amber: #b23a0a; --ok: #0a7f5f; --bad: #d70015;
+  --rec-amber: #c46a00; /* H4 recovery map: clearly orange next to --bad (I1-02) */
   --sep: rgba(60, 60, 67, .18);
   --bevel: 0 0 0 transparent; --knurl: none; --steel: var(--tx); --steel-press: #3a3a3c;
 }

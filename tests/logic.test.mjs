@@ -557,3 +557,127 @@ test('plateCalc: inspection round 1 (Codex LB-02, LB-06, LB-07)', () => {
   r = L.plateCalc(22, 20, Array.from({ length: 51 }, (_, i) => 51 - i)); assert.ok(r.ok); // every plate counts, not the first 50
   r = L.plateCalc(860, 20, Array.from({ length: 24 }, (_, i) => 41 - i)); assert.ok(r.ok); assert.equal(r.achieved, 860);
 });
+
+// ---------- H4 muscle recovery ----------
+const HR = 3600e3, NOW = Date.UTC(2026, 11, 10, 12); // fixed instant
+const rs = (n, t, extra = {}) => Array.from({ length: n }, () => ({ type: 'work', weight: 20, reps: 8, done: true, doneAt: t, ...extra }));
+const rSess = (t, exs, extra = {}) => ({ status: 'done', startedAt: t - HR, endedAt: t, exercises: exs, ...extra });
+const rEx = (sets, primary = ['가슴'], secondary = [], extra = {}) => ({ exerciseId: 'x', snap: { primary, secondary }, sets, ...extra });
+const MUS12 = ['가슴', '등', '어깨', '후면삼각근', '이두', '삼두', '전완', '대퇴사두', '햄스트링', '둔근', '종아리', '복근'];
+
+test('H4 recovery: no events -> all 12 muscles 100%, nothing pending', () => {
+  const r = L.muscleRecovery([], NOW);
+  assert.deepEqual(Object.keys(r), MUS12);
+  for (const m of MUS12) assert.deepEqual(r[m], { pct: 100, fullInMs: 0, last: null });
+});
+test('H4 recovery: 4 chest sets -> 0% right after, linear back to 100% at T', () => {
+  const T = 72 * L.recoveryK(4) * HR, at = (dt) => L.muscleRecovery([rSess(NOW - dt, [rEx(rs(4, NOW - dt))])], NOW)['가슴'];
+  assert.equal(at(0).pct, 0);
+  assert.equal(at(T / 2).pct, 50);
+  assert.equal(at(T - HR).pct, Math.min(99, Math.round((1 - HR / T) * 100)));
+  assert.equal(at(T).pct, 100); assert.equal(at(T).fullInMs, 0);
+});
+test('H4 recovery: k(s) boundaries and examples', () => {
+  assert.equal(L.recoveryK(0.5), 0.75); assert.equal(L.recoveryK(3), 0.75); assert.equal(L.recoveryK(10), 1.5); assert.equal(L.recoveryK(12), 1.5);
+  assert.ok(Math.abs(L.recoveryK(8) - 1.2857) < 1e-4);
+  assert.ok(Math.abs(L.recoveryMs('가슴', 8) / HR - 92.57) < 0.01);
+  assert.equal(L.recoveryMs('어깨', 0.5) / HR, 36);
+});
+test('H4 recovery: one secondary set -> a = 0.125; rounding boundary 99% at 35 h, 100% at 36 h', () => {
+  const at = (dt) => L.muscleRecovery([rSess(NOW - dt, [rEx(rs(1, NOW - dt), ['가슴'], ['어깨'])])], NOW)['어깨'];
+  assert.equal(at(0).pct, 88); // round(87.5)
+  assert.equal(at(35 * HR).pct, 99); assert.ok(at(35 * HR).fullInMs > 0);
+  assert.equal(at(36 * HR).pct, 100); assert.equal(at(36 * HR).fullInMs, 0);
+  assert.deepEqual(at(0).last, { t: NOW, sets: 0.5 });
+});
+test('H4 recovery: overlapping sessions add up, capped at full fatigue', () => {
+  const r = L.muscleRecovery([rSess(NOW - 10 * HR, [rEx(rs(2, NOW - 10 * HR))]), rSess(NOW - 2 * HR, [rEx(rs(2, NOW - 2 * HR))])], NOW)['가슴'];
+  const T = 72 * 0.75 * HR, f = 0.5 * (1 - 10 * HR / T) + 0.5 * (1 - 2 * HR / T);
+  assert.equal(r.pct, Math.round((1 - f) * 100));
+  const cap = L.muscleRecovery([rSess(NOW - HR, [rEx(rs(4, NOW - HR))]), rSess(NOW, [rEx(rs(4, NOW))])], NOW)['가슴'];
+  assert.equal(cap.pct, 0);
+});
+test('H4 recovery: warm-ups, skipped exercises, unfinished sessions and undone sets are left out; drop and failure count', () => {
+  const t = NOW;
+  const sess = rSess(t, [
+    rEx([...rs(3, t, { type: 'warmup' }), ...rs(1, t, { type: 'drop' }), ...rs(1, t, { type: 'failure' }), ...rs(2, t, { done: false })]),
+    rEx(rs(5, t), ['가슴'], [], { skipped: true }),
+  ]);
+  assert.equal(L.muscleRecovery([sess], NOW)['가슴'].last.sets, 2);
+  assert.equal(L.muscleRecovery([{ ...sess, status: 'active' }], NOW)['가슴'].pct, 100);
+});
+test('H4 recovery: one credit per muscle per exercise, primary wins; duplicate and junk labels ignored', () => {
+  const r = L.muscleRecovery([rSess(NOW, [rEx(rs(2, NOW), ['가슴', '가슴', 7, null, '꼬리'], ['가슴', '삼두', '삼두'])])], NOW);
+  assert.equal(r['가슴'].last.sets, 2); assert.equal(r['삼두'].last.sets, 1);
+  const odd = [rSess(NOW, [{ exerciseId: 'x', snap: { primary: null }, sets: rs(2, NOW) }, { exerciseId: 'y', snap: { primary: [{}], secondary: 'x' }, sets: rs(2, NOW) }, { exerciseId: 'z', sets: rs(1, NOW) }])];
+  const ro = L.muscleRecovery(odd, NOW);
+  for (const m of MUS12) assert.equal(ro[m].pct, 100);
+  // several exercises in one session add up
+  assert.equal(L.muscleRecovery([rSess(NOW, [rEx(rs(2, NOW)), rEx(rs(3, NOW), ['어깨'], ['가슴'])])], NOW)['가슴'].last.sets, 3.5);
+});
+test('H4 recovery: event time is the latest doneAt; fallbacks; unusable times', () => {
+  // finished three days late: the sets were done on day 0 -> fully recovered by now
+  const d0 = NOW - 4 * 24 * HR;
+  const late = { status: 'done', startedAt: d0 - HR, endedAt: NOW - HR, exercises: [rEx(rs(4, d0))] };
+  const r = L.muscleRecovery([late], NOW)['가슴'];
+  assert.equal(r.pct, 100); assert.equal(r.last.t, d0);
+  // no doneAt at all: endedAt, then startedAt
+  const legacy = (st, en) => ({ status: 'done', startedAt: st, endedAt: en, exercises: [rEx(rs(4, undefined).map(({ doneAt, ...x }) => x))] });
+  assert.equal(L.muscleRecovery([legacy(NOW - 2 * HR, NOW - HR)], NOW)['가슴'].last.t, NOW - HR);
+  assert.equal(L.muscleRecovery([legacy(NOW - 2 * HR, null)], NOW)['가슴'].last.t, NOW - 2 * HR);
+  assert.equal(L.muscleRecovery([legacy(NOW - 2 * HR, 'oops')], NOW)['가슴'].last.t, NOW - 2 * HR);
+  assert.equal(L.muscleRecovery([legacy(NOW - 2 * HR, 9e15)], NOW)['가슴'].last.t, NOW - 2 * HR); // beyond the Date range
+  assert.deepEqual(L.muscleRecovery([legacy('x', {})], NOW)['가슴'], { pct: 100, fullInMs: 0, last: null });
+});
+test('H4 recovery: future events keep their fatigue a and expire at t + T', () => {
+  const t = NOW + 24 * HR;
+  const r = L.muscleRecovery([rSess(t, [rEx(rs(1, t), ['가슴'], ['어깨'])])], NOW)['어깨'];
+  assert.equal(r.pct, 88); assert.equal(r.fullInMs, 24 * HR + 36 * HR);
+  const big = L.muscleRecovery([rSess(t, [rEx(rs(10, t))])], NOW)['가슴'];
+  assert.equal(big.fullInMs, 24 * HR + 108 * HR);
+  assert.equal(L.muscleRecovery([rSess(t, [rEx(rs(10, t))])], NOW + big.fullInMs)['가슴'].pct, 100);
+  // fullInMs really reaches full recovery for an ordinary past event too
+  const p = L.muscleRecovery([rSess(NOW - 5 * HR, [rEx(rs(8, NOW - 5 * HR))])], NOW)['가슴'];
+  assert.equal(L.muscleRecovery([rSess(NOW - 5 * HR, [rEx(rs(8, NOW - 5 * HR))])], NOW + p.fullInMs)['가슴'].fullInMs, 0);
+});
+test('H4 recovery: events older than 5 days are ignored', () => {
+  const t = NOW - 5 * 24 * HR - 1;
+  assert.deepEqual(L.muscleRecovery([rSess(t, [rEx(rs(10, t))])], NOW)['가슴'], { pct: 100, fullInMs: 0, last: null });
+  const t2 = NOW - 4 * 24 * HR;
+  assert.equal(L.muscleRecovery([rSess(t2, [rEx(rs(10, t2))])], NOW)['가슴'].last.sets, 10);
+});
+test('H4 recovery: a workout resumed days later splits into separate loads', () => {
+  const d = 24 * HR, s0 = NOW - 6 * d;
+  const resumed = { status: 'done', startedAt: s0, endedAt: NOW, exercises: [rEx([...rs(9, s0), ...rs(1, NOW)])] };
+  const r = L.muscleRecovery([resumed], NOW)['가슴'];
+  assert.equal(r.pct, 75); assert.equal(r.fullInMs, 54 * HR); assert.deepEqual(r.last, { t: NOW, sets: 1 });
+  // one chest set on days 0, 4 and 8 of one session: three loads; 12 h after the last -> 81%
+  const t0 = NOW - 12 * HR - 8 * d;
+  const spread = { status: 'done', startedAt: t0, endedAt: NOW, exercises: [rEx([...rs(1, t0), ...rs(1, t0 + 4 * d), ...rs(1, t0 + 8 * d)])] };
+  const sp = L.muscleRecovery([spread], NOW)['가슴'];
+  assert.equal(sp.pct, 81); assert.equal(sp.last.sets, 1);
+  assert.equal(L.recoveryWarning(L.muscleRecovery([spread], NOW), ['가슴']), null);
+  // boundary: a gap of exactly T splits; just under T does not
+  const T1 = L.recoveryMs('가슴', 1), mk = (gap) => L.recoveryEvents([{ status: 'done', startedAt: NOW - gap, endedAt: NOW, exercises: [rEx([...rs(1, NOW - gap), ...rs(1, NOW)])] }])['가슴'].length;
+  assert.equal(mk(T1), 2); assert.equal(mk(T1 - 1), 1);
+});
+test('H4 recovery: mixed dated and undated sets anchor the undated ones to the session start', () => {
+  const d = 24 * HR, mon = NOW - 6 * d;
+  const sess = { status: 'done', startedAt: mon - HR, endedAt: NOW, exercises: [rEx([{ type: 'work', weight: 0, reps: 8, done: true }, ...rs(1, mon)], ['등'])] };
+  assert.deepEqual(L.muscleRecovery([sess], NOW)['등'], { pct: 100, fullInMs: 0, last: null });
+});
+test('H4 recovery: band and start-sheet warning order', () => {
+  assert.equal(L.recoveryBand(49), 'bad'); assert.equal(L.recoveryBand(50), 'amber'); assert.equal(L.recoveryBand(79), 'amber'); assert.equal(L.recoveryBand(80), 'ok');
+  const rec = Object.fromEntries(MUS12.map((m) => [m, { pct: 100 }]));
+  Object.assign(rec, { 가슴: { pct: 45 }, 삼두: { pct: 70 }, 어깨: { pct: 10 }, 등: { pct: 60 }, 이두: { pct: 85 } });
+  const w = L.recoveryWarning(rec, ['가슴', '삼두', '어깨', '등', '이두', '가슴', '꼬리', null]);
+  assert.deepEqual(w.shown.map((x) => x.m), ['어깨', '가슴', '등']); assert.equal(w.more, 1);
+  assert.equal(L.recoveryWarning(rec, ['이두', '복근']), null);
+});
+test('H4 recovery: local calendar-day difference', () => {
+  const noon = new Date(2026, 11, 10, 12).getTime(), early = new Date(2026, 11, 10, 0, 30).getTime();
+  assert.equal(L.localDayDiff(early, noon), 0);
+  assert.equal(L.localDayDiff(new Date(2026, 11, 9, 23, 59).getTime(), early), 1);
+  assert.equal(L.localDayDiff(new Date(2026, 11, 8, 12).getTime(), noon), 2);
+  assert.equal(L.localDayDiff(noon + 30 * HR, noon), -1);
+});

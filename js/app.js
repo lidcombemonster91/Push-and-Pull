@@ -10,7 +10,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v28'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v29'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,6 +22,7 @@ const ui = {
   month: new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime(), day: null,
   period: '3m', metric: 'e1rm', progEx: null, setIdx: null,
   bwOpen: false, bwAll: false, // H3: bodyweight record list open / showing every record
+  recSel: null, // H4: muscle selected on the recovery map
 };
 
 // ================= helpers =================
@@ -552,7 +553,12 @@ document.addEventListener('visibilitychange', () => {
     if (ui.inWorkout) { wakeLock(true); render(); } else tick(true);
     // H3: the bodyweight form shows "today": after midnight, redraw it unless the user is typing in it (Codex H3-R08)
     const bw = document.getElementById('bwIn');
-    if (!ui.inWorkout && bw && bw.dataset.day !== todayKey() && document.activeElement !== bw) render();
+    // H4-R2-04 / R3-03: a typed (or focused) weight is never thrown away; otherwise redraw and put a muscle's focus back
+    if (!ui.inWorkout && bw && bw.dataset.day !== todayKey() && document.activeElement !== bw && bw.value === bw.defaultValue) {
+      const f = document.activeElement?.closest?.('[data-a="recMuscle"]');
+      render();
+      if (f) document.querySelector(`[data-a="recMuscle"][data-id="${CSS.escape(f.dataset.id)}"][data-v="${f.dataset.v}"]`)?.focus({ preventScroll: true });
+    } else if (!ui.inWorkout) recPaint();
   }
 });
 
@@ -682,6 +688,67 @@ function lineChart(pts, key, unit) {
   <path d="${d}" class="ln"/>${pts.map((p) => `<circle cx="${X(p.t).toFixed(1)}" cy="${Y(p[key]).toFixed(1)}" r="3.5" class="pt"/>`).join('')}
   <text x="${P}" y="${H - 4}" class="ax">${md(t0)}</text><text x="${W - 8}" y="${H - 4}" class="ax" text-anchor="end">${md(t1)}</text></svg><p class="mu small center">${tr('단위:')} ${unit}</p>`;
 }
+// ================= H4 muscle recovery map =================
+// Simple hand-drawn body: rounded boxes in a 100 × 192 box. Each muscle is one <g> per view (left + right paths inside).
+const RR = (x, y, w, h, r) => `M${x + r},${y}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 -${r},${r}h-${w - 2 * r}a${r},${r} 0 0 1 -${r},-${r}v-${h - 2 * r}a${r},${r} 0 0 1 ${r},-${r}z`;
+const MIR = ([x, y, w, h, r]) => [100 - x - w, y, w, h, r];
+const BODY_SIL = [[30, 28, 40, 70, 10], [17, 32, 13, 68, 6], [33, 96, 15, 92, 7]];
+const BODY = { // [muscle, box, single (centre, not mirrored)]
+  front: [['어깨', [20, 30, 13, 13, 6]], ['가슴', [34, 34, 15, 17, 5]], ['이두', [19, 46, 9, 20, 4]], ['전완', [18, 70, 9, 26, 4]], ['복근', [42, 54, 16, 38, 5], 1], ['대퇴사두', [34, 100, 13, 42, 6]], ['종아리', [35, 150, 11, 32, 5]]],
+  back: [['후면삼각근', [20, 30, 13, 13, 6]], ['등', [34, 32, 15, 44, 6]], ['삼두', [19, 46, 9, 20, 4]], ['전완', [18, 70, 9, 26, 4]], ['둔근', [34, 94, 15, 18, 7]], ['햄스트링', [34, 114, 13, 32, 6]], ['종아리', [35, 150, 11, 32, 5]]],
+};
+const recLabel = (m, r) => `${tx(m)} ${r.pct}%`;
+function recFigure(v, rec) {
+  const sil = `<circle cx="50" cy="14" r="9"/>` + BODY_SIL.flatMap((b) => [b, MIR(b)]).map((b) => `<path d="${RR(...b)}"/>`).join('');
+  const mus = BODY[v].map(([m, b, single]) => `<g class="rm rb-${L.recoveryBand(rec[m].pct)}" data-a="recMuscle" data-id="${m}" data-v="${v}" role="button" tabindex="0" aria-pressed="${ui.recSel === m}" aria-label="${esc(recLabel(m, rec[m]))}"><path d="${RR(...b)}"/>${single ? '' : `<path d="${RR(...MIR(b))}"/>`}</g>`).join('');
+  const name = v === 'front' ? tr('앞') : tr('뒤');
+  return `<figure><svg viewBox="0 0 100 192" role="group" aria-label="${tr('근육 회복 지도 ({v})', { v: name })}"><title>${tr('근육 회복 지도 ({v})', { v: name })}</title><g class="sil">${sil}</g>${mus}</svg><figcaption>${name}</figcaption></figure>`;
+}
+/** The line under the map for the selected muscle (spec "누르면"). */
+function recLine(rec, now = Date.now()) {
+  const m = ui.recSel, r = m && rec[m];
+  if (!r) return tr('근육을 누르면 자세히 볼 수 있어요');
+  if (!r.last) return tr('{m} 100% · 최근 5일 기록 없음', { m: tx(m) });
+  const dd = L.localDayDiff(r.last.t, now), day = dd <= 0 ? tr('오늘') : dd === 1 ? tr('어제') : tr('{n}일 전', { n: dd });
+  const s = r.last.sets, head = EN // English: lower-case day word mid-line, "1 set" (I1-03)
+    ? `${tx(m)} ${r.pct}% · ${day.toLowerCase()} ${fmtNum(s)} ${s === 1 ? 'set' : 'sets'}`
+    : tr('{m} {p}% · {d} {s}세트', { m: tx(m), p: r.pct, d: day, s: fmtNum(s) });
+  if (!r.fullInMs) return `${head} · ${tr('회복됨')}`;
+  const h = r.fullInMs / 3600e3, nd = Math.round(h / 24);
+  return `${head} · ${r.fullInMs < 1800e3 ? tr('곧 회복') : h < 24 ? tr('약 {n}시간 뒤 회복', { n: Math.max(1, Math.round(h)) }) : nd === 1 ? tr('약 1일 뒤 회복') : tr('약 {n}일 뒤 회복', { n: nd })}`;
+}
+function recCard() {
+  const rec = L.muscleRecovery(S.sessions), any = S.sessions.some((s) => s.status === 'done');
+  return `<h2>${tr('근육 회복')}</h2><section class="card rec" id="recCard"><div class="recfig">${recFigure('front', rec)}${recFigure('back', rec)}</div>
+  <p class="recline" id="recLine" aria-live="polite">${esc(recLine(rec))}</p>
+  <p class="recleg">${[['bad', tr('회복 중')], ['amber', tr('거의 회복')], ['ok', tr('대부분 회복')]].map(([b, n]) => `<span><i class="rb-${b}"></i>${n}</span>`).join('')}</p>
+  ${any ? '' : `<p class="mu small center">${tr('운동을 마치면 근육별 회복 정도가 표시됩니다')}</p>`}<p class="mu small center">${tr('최근 세트 수와 지난 시간으로 계산한 추정치예요')}</p></section>`;
+}
+/** Start sheet: main muscles of what will actually start (same filter + time fit as startSession) under 80 %. */
+function recAdvHTML(sh, rec = L.muscleRecovery(S.sessions)) {
+  const on = sh.plan.filter((p) => !p.skipped && S.exercises[p.exerciseId]);
+  const items = sh.min ? L.fitToTime(on, sh.min).items : on;
+  const w = L.recoveryWarning(rec, items.flatMap((p) => { const pr = S.exercises[p.exerciseId]?.primary; return Array.isArray(pr) ? pr : []; }));
+  if (!w) return '';
+  return `<p class="advice recadv"><b>${tr('아직 회복 중:')}</b> ${w.shown.map((x) => esc(`${tx(x.m)} ${x.pct}%`)).join(' · ')}${w.more ? ' ' + tr('외 {n}개', { n: w.more }) : ''}</p>`;
+}
+/** Update the recovery map and the start-sheet warning in place: no render(), so focus, scroll and typed values stay. */
+function recPaint() {
+  const card = document.getElementById('recCard'), box = ui.sheet?.type === 'start' ? $sheet.querySelector('#recAdv') : null;
+  if (!card && !box) return;
+  const rec = L.muscleRecovery(S.sessions);
+  if (card) {
+    for (const g of card.querySelectorAll('[data-a="recMuscle"]')) {
+      const m = g.dataset.id, r = rec[m]; if (!r) continue;
+      g.setAttribute('class', `rm rb-${L.recoveryBand(r.pct)}`); g.setAttribute('aria-label', recLabel(m, r)); g.setAttribute('aria-pressed', String(ui.recSel === m));
+    }
+    const ln = document.getElementById('recLine'), t = recLine(rec);
+    if (ln && ln.textContent !== t) ln.textContent = t;
+  }
+  if (box) { const h = recAdvHTML(ui.sheet, rec); if (box.dataset.h !== h) { box.dataset.h = h; box.innerHTML = h; } }
+}
+setInterval(() => { if (!document.hidden && !ui.inWorkout) recPaint(); }, 5 * 60e3); // H4-08: keep "now" current
+
 function progressView() {
   const sessions = L.inPeriod(S.sessions, ui.period);
   const allDone = finished();
@@ -703,6 +770,7 @@ function progressView() {
   return `<header class="top lg"><h1>Progress</h1></header>
   <div class="seg">${[['1m', tr('1개월')], ['3m', tr('3개월')], ['6m', tr('6개월')], ['all', tr('전체')]].map(([k, n]) => `<button class="${ui.period === k ? 'on' : ''}" data-a="period" data-id="${k}">${n}</button>`).join('')}</div>
   ${bodyCard()}
+  ${recCard()}
   <section class="week"><div><span class="big">${sessions.length}</span><span class="mu">${tr('운동 횟수')}</span></div><div><span class="big">${fmtVol(total.v)}</span><span class="mu">${tr('총 볼륨')}</span></div><div><span class="big">${Math.round(total.d / 60)}${tr('분')}</span><span class="mu">${tr('총 운동 시간')}</span></div></section>
   ${exIds.length ? `<h2>${tr('운동별 추이')}</h2>
   <select data-c="progEx" aria-label="${tr('운동 선택')}">${exIds.map((id) => `<option value="${esc(id)}" ${id === ui.progEx ? 'selected' : ''}>${esc(label(id))}</option>`).join('')}</select>
@@ -808,6 +876,7 @@ const SHEETS = {
     <div class="list plan">${sh.plan.map((p, i) => { const e = S.exercises[p.exerciseId]; if (!e) return ''; return `<div class="row item pre ${p.skipped ? 'skip' : ''}"><div class="grow"><b>${i + 1}. ${exName(e)}</b><p class="mu small">${p.skipped ? tr('건너뜀') : lastLine(e)}${p.from && S.exercises[p.from] ? ' · ' + tr('{n} 대신', { n: esc(nm(S.exercises[p.from])) }) : ''}</p></div>
       <div class="pbtn"><button class="btn small" data-a="pSwap" data-id="${i}" ${p.skipped ? 'disabled' : ''}>${tr('바꾸기')}</button><button class="btn small" data-a="pSkip" data-id="${i}">${p.skipped ? tr('되돌리기') : tr('건너뛰기')}</button></div></div>`; }).join('')}</div>
     <p class="mu small">${tr('바꾸기·건너뛰기는 오늘 운동에만 적용돼요. 루틴은 그대로예요.')}</p>
+    <div id="recAdv" aria-live="polite">${recAdvHTML(sh)}</div>
     <label class="lab">${tr('운동 전 컨디션')} <span class="mu">${tr('(1 나쁨 – 5 최고)')}</span></label>${chips('sCond', 5, sh.cond)}
     <label class="lab">${tr('피로도')} <span class="mu">${tr('(1 없음 – 5 매우 피곤)')}</span></label>${chips('sFat', 5, sh.fat)}
     <label class="lab">${tr('시간 제한')}</label><div class="chips">${[[0, tr('없음')], [30, tr('30분')], [45, tr('45분')], [60, tr('60분')]].map(([v, n]) => `<button class="chip ${sh.min === v ? 'on' : ''}" data-a="sMin" data-id="${v}">${n}</button>`).join('')}</div>
@@ -1011,6 +1080,7 @@ const A = {
   openStart: (id) => openStartSheet(id),
   sCond: (id) => { ui.sheet.cond = +id; renderSheet(); }, sFat: (id) => { ui.sheet.fat = +id; renderSheet(); }, sMin: (id) => { ui.sheet.min = +id; renderSheet(); },
   doStart: () => { const sh = ui.sheet; startSession(sh.rid, { cond: sh.cond, fat: sh.fat, minutes: sh.min, plan: sh.plan }); },
+  recMuscle: (id) => { ui.recSel = id; recPaint(); }, // in place, no render (H4-09)
   pSkip: (id) => { const p = ui.sheet.plan[+id]; p.skipped = !p.skipped; renderSheet(); },
   pSwap: (id) => { ui.startDraft.scroll = $sheet.querySelector('.sheetbox')?.scrollTop || 0; ui.swapIdx = +id; ui.sheet = { type: 'startAlt', idx: +id }; renderSheet(); },
   pAlt: (id) => swapPlan(id),
@@ -1308,6 +1378,7 @@ document.addEventListener('keydown', (ev) => {
     const f = [...$sheet.querySelectorAll('button:not([disabled]), input, textarea, select, [tabindex="0"]')].filter((e) => e.offsetParent !== null);
     if (f.length) { const first = f[0], last = f[f.length - 1]; if (ev.shiftKey && (document.activeElement === first || !$sheet.contains(document.activeElement))) { ev.preventDefault(); last.focus(); } else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); } }
   }
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('[data-a="recMuscle"]')) { ev.preventDefault(); A.recMuscle(ev.target.dataset.id); } // H4-09
   if (ev.key === 'Escape' && ui.sheet) closeSheet(); if (ev.key === 'Enter' && ev.target.matches('input[data-c]')) ev.target.blur(); });
 
 // Full-screen timer: drag down to close (besides the X button).

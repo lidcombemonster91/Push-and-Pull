@@ -9,6 +9,7 @@
   --bg: #fff0f6; --s1: #ffffff; --s2: #fde2ec; --s3: #f8c8da; --line: #f0b8cc;
   --tx: #3d1f2b; --mu: #7a4a5c; --dim: #8a5a6c;
   --amber: #c2185b; --ok: #0a7f5f; --bad: #c8102e;
+  --rec-amber: #c46a00; /* H4 recovery map: --amber is pink here, too close to --bad (I1-02) */
   --sep: rgba(194, 24, 91, .14);
   --r-card: 20px;
 }

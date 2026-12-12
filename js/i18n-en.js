@@ -1,6 +1,27 @@
 // English UI dictionary. Keys are the Korean source strings used in the app (see tr() in i18n.js).
 // Placeholders like {n} are filled by tr(key, params). Missing keys fall back to Korean.
 export const EN_DICT = {
+ // H4 muscle recovery
+ "근육 회복": "Muscle recovery",
+ "앞": "Front",
+ "뒤": "Back",
+ "근육 회복 지도 ({v})": "Muscle recovery map ({v})",
+ "근육을 누르면 자세히 볼 수 있어요": "Tap a muscle for details",
+ "{m} 100% · 최근 5일 기록 없음": "{m} 100% · nothing in the last 5 days",
+ "어제": "Yesterday",
+ "{n}일 전": "{n} days ago",
+ "회복됨": "recovered",
+ "곧 회복": "recovered soon",
+ "약 {n}시간 뒤 회복": "recovered in about {n} h",
+ "약 {n}일 뒤 회복": "recovered in about {n} days",
+ "약 1일 뒤 회복": "recovered in about 1 day",
+ "회복 중": "Recovering",
+ "거의 회복": "Almost",
+ "대부분 회복": "Mostly recovered",
+ "운동을 마치면 근육별 회복 정도가 표시됩니다": "Finish a workout to see how each muscle is recovering",
+ "최근 세트 수와 지난 시간으로 계산한 추정치예요": "An estimate from your recent sets and the time since",
+ "아직 회복 중:": "Still recovering:",
+ "외 {n}개": "+{n} more",
  "동물": "Animals",
  "하늘": "Sky",
  "우주": "Space",

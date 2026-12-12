@@ -472,3 +472,20 @@ main.pg select:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); } /* ev
 .list.grp input::placeholder { color: var(--mu); opacity: 1; }
 /* English alarm-volume row: the long hint squeezed the slider to a dot; keep the slider usable */
 .row.vol > div:first-child { flex: 1 1 0; min-width: 0; } .row.vol input[type=range] { min-width: 96px; }
+/* H4 muscle recovery map. Own band colours: in some themes --amber is too close to --bad to tell apart (I1-02). */
+:root { --rec-bad: var(--bad); --rec-amber: #ffb02e; --rec-ok: var(--ok); }
+.rec .recfig { display: flex; justify-content: center; gap: 16px; }
+.rec figure { margin: 0; flex: 1; max-width: 150px; text-align: center; }
+.rec svg { width: 100%; height: auto; display: block; }
+.rec figcaption { font-size: 12px; color: var(--mu); margin-top: 4px; }
+.rec .sil { fill: var(--line); pointer-events: none; }
+.rm { cursor: pointer; outline: none; }
+.rm path { stroke: var(--bg); stroke-width: .8; }
+.rm.rb-bad { fill: var(--rec-bad); } .rm.rb-amber { fill: var(--rec-amber); } .rm.rb-ok { fill: var(--rec-ok); }
+.rm[aria-pressed="true"] path { stroke: var(--tx); stroke-width: 2.2; }
+.rm:focus-visible path { stroke: var(--tx); stroke-width: 2.2; stroke-dasharray: 3 2; }
+.recline { margin: 12px 0 8px; font-size: 14px; text-align: center; min-height: 1.4em; }
+.recleg { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--mu); margin-bottom: 6px; }
+.recleg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.recleg i.rb-bad { background: var(--rec-bad); } .recleg i.rb-amber { background: var(--rec-amber); } .recleg i.rb-ok { background: var(--rec-ok); }
+.advice.recadv { font-size: 13.5px; }
