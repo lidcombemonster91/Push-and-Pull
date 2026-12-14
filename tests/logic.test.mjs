@@ -193,10 +193,11 @@ test('validateBackup: structurally broken data that would crash rendering is rej
   const mk = (d = {}) => ({ app: L.APP_ID, schema: 1, data: { exercises: { a: ex }, routines: { r: { name: 'R', items: [{ exerciseId: 'a', sets: 3, repMin: 8, repMax: 12, rest: 60 }] } }, sessions: [sess()], ...d } });
   assert.equal(L.validateBackup(mk()), null);
   assert.ok(L.validateBackup(mk({ sessions: [sess({ status: 'weird' })] })));
-  assert.ok(L.validateBackup(mk({ sessions: [sess({ exercises: [{ snap: { name: 'X', mode: 'total', primary: 'chest' }, sets: [] }] })] })), 'primary must be an array');
+  // muscle fields that are not lists are repaired on restore (adopt), not a reason to refuse the backup (Codex V30-R2-02)
+  assert.equal(L.validateBackup(mk({ sessions: [sess({ exercises: [{ snap: { name: 'X', mode: 'total', primary: 'chest', secondary: {} }, sets: [] }] })] })), null);
   assert.ok(L.validateBackup(mk({ sessions: [sess({ exercises: [{ snap: { name: 'X', mode: 'nope', primary: [] }, sets: [] }] })] })), 'unknown weight mode');
   assert.ok(L.validateBackup(mk({ sessions: [sess({ exercises: [{ snap: { name: 'X', mode: 'total', primary: [] }, sets: [{ type: 'work', weight: 'abc', reps: 5 }] }] })] })), 'non-numeric weight');
-  assert.ok(L.validateBackup(mk({ exercises: { a: { ...ex, primary: null } } })));
+  assert.equal(L.validateBackup(mk({ exercises: { a: { ...ex, primary: null, secondary: 5 } } })), null);
   assert.ok(L.validateBackup(mk({ routines: { r: { name: 'R', items: [null] } } })));
 });
 
@@ -680,4 +681,51 @@ test('H4 recovery: local calendar-day difference', () => {
   assert.equal(L.localDayDiff(new Date(2026, 11, 9, 23, 59).getTime(), early), 1);
   assert.equal(L.localDayDiff(new Date(2026, 11, 8, 12).getTime(), noon), 2);
   assert.equal(L.localDayDiff(noon + 30 * HR, noon), -1);
+});
+
+test('H4-R2-01 sessionStats: a bad endedAt from a backup gives duration 0, never NaN or a throw', () => {
+  const t = Date.UTC(2026, 11, 1, 10);
+  const bad = ['abc', {}, { valueOf: 0, toString: 0 }, [], true, NaN, Infinity, 1e20, '1700000000000'];
+  for (const endedAt of bad) {
+    const s = { ...mkSess('a', t, 'e', [mkSet(20, 10)]), endedAt };
+    const st = L.sessionStats(s);
+    assert.equal(st.durationSec, 0, String(typeof endedAt));
+    assert.equal(st.volume, 200);
+  }
+  // a good end time still counts; null / undefined = still running, measured to now
+  assert.equal(L.sessionStats(mkSess('a', t, 'e', [mkSet(20, 10)])).durationSec, 3600);
+  for (const endedAt of [null, undefined]) {
+    const st = L.sessionStats({ ...mkSess('a', Date.now() - 60e3, 'e', [mkSet(20, 10)]), endedAt });
+    assert.ok(st.durationSec >= 59 && st.durationSec <= 61, String(st.durationSec));
+  }
+});
+
+test('H4-R2-02 weeklyMuscleSets: muscle values that are not text are skipped, never thrown on', () => {
+  const t = Date.UTC(2026, 11, 1, 10);
+  const s = mkSess('a', t, 'e', [mkSet(20, 10)]);
+  s.exercises[0].snap.primary = ['가슴', { toString: 0 }, {}, null, 3];
+  s.exercises[0].snap.secondary = [{ valueOf: 0, toString: 0 }, '삼두'];
+  assert.deepEqual(L.weeklyMuscleSets([s])[L.weekStart(t)], { 가슴: 1, 삼두: 0.5 });
+  s.exercises[0].snap.primary = '가슴'; s.exercises[0].snap.secondary = { a: 1 }; // not a list at all
+  assert.deepEqual(L.weeklyMuscleSets([s])[L.weekStart(t)], {});
+});
+
+test('Codex V30-03/05: an undatable start counts 0 min; labels like constructor / __proto__ are plain counts', () => {
+  const t = Date.UTC(2026, 11, 1, 10);
+  for (const startedAt of [-1e16, 1e17]) assert.equal(L.sessionStats({ ...mkSess('a', t, 'e', [mkSet(20, 10)]), startedAt, endedAt: null }).durationSec, 0);
+  assert.equal(L.sessionStats({ ...mkSess('a', t, 'e', [mkSet(20, 10)]), endedAt: 0, startedAt: 0 }).durationSec, 0);
+  const s = mkSess('a', t, 'e', [mkSet(20, 10)]);
+  s.exercises[0].snap.primary = ['constructor', '__proto__']; s.exercises[0].snap.secondary = ['toString'];
+  const w = L.weeklyMuscleSets([s])[L.weekStart(t)];
+  assert.equal(Object.getPrototypeOf(w), Object.prototype);
+  assert.deepEqual(Object.entries(w), [['constructor', 1], ['__proto__', 1], ['toString', 0.5]]);
+});
+
+test('Codex V30-R2-04/06: an uncoercible start with a bodyweight log counts 0 min and no bodyweight; tx keeps prototype names', async () => {
+  const t = Date.UTC(2026, 11, 1, 10);
+  const s = { ...mkSess('a', t, 'e', [mkSet(20, 10)], {}, 'bodyweight'), startedAt: { valueOf: 0, toString: 0 }, endedAt: null };
+  const st = L.sessionStats(s, [{ date: '2026-11-01', kg: 70 }]);
+  assert.deepEqual([st.durationSec, st.volume], [0, 200]);
+  const { tx } = await import('../js/i18n.js');
+  for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) assert.equal(tx(k), k);
 });

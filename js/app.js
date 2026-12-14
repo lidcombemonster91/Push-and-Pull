@@ -10,7 +10,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v29'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v30'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,7 +35,7 @@ const totalSets = (sess) => sess.exercises.reduce((a, e) => a + (e.skipped ? 0 :
 const finished = () => S.sessions.filter((s) => s.status === 'done').sort((a, b) => b.startedAt - a.startedAt);
 const fmtDate = (ts) => { const d = new Date(ts); const w = DAYS[(d.getDay() + 6) % 7]; return EN ? `${w}, ${MONTHS_EN[d.getMonth()]} ${d.getDate()}` : `${d.getMonth() + 1}월 ${d.getDate()}일 (${w})`; };
 const fmtMD = (ts) => { const d = new Date(ts); return EN ? `${MONTHS_EN[d.getMonth()]} ${d.getDate()}` : `${d.getMonth() + 1}월 ${d.getDate()}일`; };
-const fmtClock = (t) => new Date(t).toTimeString().slice(0, 5);
+const fmtClock = (t) => (L.usableTime(t) == null ? '–' : new Date(t).toTimeString().slice(0, 5)); // a bad time from a backup shows a dash (H4-R2-01)
 const fmtVol = (v) => (v >= 10000 ? (v / 1000).toFixed(1) + 't' : Math.round(v) + 'kg');
 const range = (e) => `${e.repMin}~${e.repMax}`;
 // Totals round DOWN and remaining amounts round UP, so nothing looks earned before it is (REV-C-008)
@@ -609,7 +609,7 @@ function sessionDetail() {
   if (!s) { ui.sessionId = null; return historyView(); }
   const t = L.sessionStats(s, S.bodyLog);
   return `<header class="top"><button class="icon-btn" data-a="backHistory" aria-label="${tr('뒤로')}">${icon('back')}</button><h1>${esc(s.routineName)}</h1><button class="btn small danger" data-a="delSession" data-id="${esc(s.id)}">${tr('삭제')}</button></header>
-  <p class="mu">${fmtDate(s.startedAt)} ${fmtClock(s.startedAt)} – ${s.endedAt ? fmtClock(s.endedAt) : ''}</p>
+  <p class="mu">${fmtDate(s.startedAt)} ${fmtClock(s.startedAt)} – ${s.endedAt == null ? '' : fmtClock(s.endedAt)}</p>
   <section class="week"><div><span class="big">${Math.round(t.durationSec / 60)}${tr('분')}</span><span class="mu">${tr('운동 시간')}</span></div><div><span class="big">${t.sets}</span><span class="mu">${tr('완료 세트')}</span></div><div><span class="big">${fmtVol(t.volume)}</span><span class="mu">${tr('총 볼륨')}</span></div></section>
   ${s.pre ? `<p class="mu small">${tr('운동 전 컨디션')} ${esc(s.pre.condition)}${tr('/5 · 피로도')} ${esc(s.pre.fatigue)}/5${s.timeLimit ? ` ${tr('· 시간 제한')} ${esc(s.timeLimit)}${tr('분')}` : ''}${s.post?.satisfaction ? ` ${tr('· 만족도')} ${esc(s.post.satisfaction)}/5` : ''}</p>` : ''}
   ${s.post?.note ? `<p class="note">${esc(s.post.note)}</p>` : ''}
@@ -1249,8 +1249,9 @@ const A = {
     // update path: the new worker installs fresh files (cache: 'reload'), takes over, and the page reloads itself on
     // controllerchange. Clearing caches and reloading by hand loaded the old files from the HTTP cache (Codex LB-05)
     // and could remove other apps' workers and caches on the same origin (Codex H3-IR-06).
+    // the reload would drop what could not be saved: stop and say so (LB-04)
+    if (!save()) return toast(tr('저장하지 못해 업데이트를 멈췄어요. 설정에서 백업한 뒤 저장 공간을 정리하고 다시 시도하세요.'), 'bad');
     toast(tr('{v}(으)로 업데이트하는 중…', { v: latest }));
-    save();
     try {
       // only this app's own worker: a worker of a parent path can control the page too (Codex R2-04)
       const reg = navigator.serviceWorker?.controller && (await navigator.serviceWorker.getRegistration());
@@ -1261,10 +1262,14 @@ const A = {
         return;
       }
     } catch (_) {}
+    const fails = status.fails; // any save that fails from here on cancels the reload, even if a later one works (Codex V30-R2-03)
     try { // no worker in charge: refresh the browser's HTTP cache (GitHub Pages: max-age=600) using the NEW file list
       const shell = JSON.parse((txt.match(/const SHELL = (\[[^\]]*\])/)?.[1] || '[]').replace(/'/g, '"'));
       await Promise.all(shell.map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
     } catch (_) {}
+    // the page stayed usable during the downloads: an edit made meanwhile must be saved too, or no reload (Codex V30-01)
+    document.activeElement?.blur?.(); // a field still being edited commits its change first
+    if (status.fails !== fails || !save()) return toast(tr('저장하지 못해 업데이트를 멈췄어요. 설정에서 백업한 뒤 저장 공간을 정리하고 다시 시도하세요.'), 'bad');
     location.replace(location.pathname + `?v=${encodeURIComponent(latest)}`);
   },
   testAlarm: () => { unlockAudio(); if (!S.settings.sound) return toast(tr('휴식 종료 알림음이 꺼져 있어요'), 'bad'); beep(); buzz([200, 100, 200]); },
@@ -1280,7 +1285,11 @@ const A = {
   // plain toggle buttons (aria-pressed, like the weekly-goal chips); keep keyboard focus on the chosen one (REV-D4-007)
   setTheme: (id) => { if (!THEMES.includes(id) || id === themeOf()) return; S.settings.theme = id; save(); render(); document.querySelector(`[data-a="setTheme"][data-id="${id}"]`)?.focus(); },
   setGoal: (id) => { S.settings.weekGoal = clamp(Math.round(+id) || 3, 1, 7); save(); render(); },
-  setLang: (id) => { if (id === getLang()) return; S.settings.lang = id; save(); location.reload(); },
+  setLang: (id) => { // a failed save keeps the language and the page: the reload would drop unsaved data (LB-04)
+    if (id === getLang()) return; const prev = S.settings.lang; S.settings.lang = id;
+    if (!save()) { S.settings.lang = prev; return render(); }
+    location.reload();
+  },
   exportJson: () => download(exportJSON(), `push-and-pull-backup-${ymd(Date.now())}.json`, 'application/json'),
   exportCsv: () => { if (!finished().length) return toast(tr('내보낼 운동 기록이 없습니다'), 'bad'); download(L.toCSV(S.sessions, S.bodyLog), `push-and-pull-${ymd(Date.now())}.csv`, 'text/csv;charset=utf-8'); },
   importPick: () => document.getElementById('file').click(),

@@ -1,5 +1,5 @@
 import { DEFAULT_EXERCISES, DEFAULT_ROUTINES } from './data.js';
-import { APP_ID, SCHEMA, validateBackup, normGoal, normalizeSets, normalizeBodyLog, latestBodyweight, earliestDayKey, validKg } from './logic.js';
+import { APP_ID, SCHEMA, validateBackup, normGoal, normalizeSets, normalizeBodyLog, latestBodyweight, earliestDayKey, validKg, usableTime } from './logic.js';
 
 const KEY = 'pp:v1';
 const DB_DEFAULT = Array.from({ length: 20 }, (_, i) => (i + 1) * 2); // 2..40 kg, editable in Settings
@@ -21,7 +21,7 @@ export const S = {
   meta: { createdAt: Date.now(), updatedAt: Date.now() },
 };
 
-export const status = { memoryOnly: false, lastError: null, corrupt: false };
+export const status = { memoryOnly: false, lastError: null, corrupt: false, fails: 0 };
 let onError = () => {};
 export const setErrorHandler = (f) => (onError = f);
 
@@ -76,9 +76,21 @@ function adopt(d) {
   else act.curEx = Number.isFinite(act.curEx) ? Math.min(Math.max(Math.floor(act.curEx), 0), act.exercises.length - 1) : 0; // check before Math.floor: an object can throw there (Codex R2-07)
   // a library entry that is not an exercise (no Korean name or muscle list) breaks the library screen and exports a backup
   // that can't be restored: drop it, keep everything else (Codex R2-06)
-  for (const [id, e] of Object.entries(S.exercises)) if (!e || typeof e !== 'object' || typeof e.ko !== 'string' || !Array.isArray(e.primary)) delete S.exercises[id];
+  // (a muscle field that is not a list is repaired below, not a reason to drop the exercise: Codex V30-R2-01)
+  for (const [id, e] of Object.entries(S.exercises)) if (!e || typeof e !== 'object' || typeof e.ko !== 'string') delete S.exercises[id];
   // alternatives that are not a list of ids (data saved before backups checked them) stop the migration (Codex H3-IR-02)
   for (const e of Object.values(S.exercises)) if (e && typeof e === 'object' && 'alts' in e && !(Array.isArray(e.alts) && e.alts.every((a) => typeof a === 'string'))) e.alts = [];
+  // muscle labels that are not text and end times that are not timestamps (data saved before these were checked)
+  // break the Today and Progress tabs: keep the text labels, and a finished workout without a usable end lasts 0 min (H4-R2-01, H4-R2-02)
+  // anything that is not a list becomes an empty one: the workout screen and starting a workout read both as lists (Codex V30-02)
+  const textOnly = (o, k) => { o[k] = Array.isArray(o[k]) ? o[k].filter((m) => typeof m === 'string') : []; };
+  for (const e of Object.values(S.exercises)) { textOnly(e, 'primary'); textOnly(e, 'secondary'); }
+  for (const s of Array.isArray(S.sessions) ? S.sessions : []) {
+    if (!s || typeof s !== 'object') continue;
+    // a finished workout must never be measured up to now (Codex V30-03); an undatable start then counts 0 min in sessionStats
+    if (s.status === 'done' && usableTime(s.endedAt) == null && Number.isFinite(s.startedAt)) s.endedAt = s.startedAt;
+    for (const ex of Array.isArray(s.exercises) ? s.exercises : []) if (ex?.snap && typeof ex.snap === 'object') { textOnly(ex.snap, 'primary'); textOnly(ex.snap, 'secondary'); }
+  }
   S.schema = SCHEMA;
 }
 
@@ -165,6 +177,7 @@ export function save() {
     return true;
   } catch (e) {
     status.lastError = e;
+    status.fails++; // a failure the update button must notice even if a later save works (Codex V30-R2-03)
     onError(e);
     return false;
   }

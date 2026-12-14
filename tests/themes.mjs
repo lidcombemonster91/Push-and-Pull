@@ -47,6 +47,9 @@ for (const t of THEMES) {
   const p = await withTheme(ctx, t);
   await p.route(/\/css\/(apple|iron|light|pink)\.css$/, async (r) => { await new Promise((z) => setTimeout(z, 1200)); await r.continue(); });
   await p.reload(); await p.waitForSelector('nav'); await p.waitForLoadState('load');
+  // Chromium records the paint timing a little after the frame is shown: reading it right at 'load' sometimes found
+  // nothing (pink, 2 of 21 runs, "first paint undefined"), so wait until the entry exists
+  await p.waitForFunction(() => performance.getEntriesByType('paint').some((e) => e.name === 'first-paint'), null, { timeout: 5000 });
   const tm = await p.evaluate((on) => ({
     paint: performance.getEntriesByType('paint').find((e) => e.name === 'first-paint')?.startTime,
     css: Math.max(...performance.getEntriesByType('resource').filter((e) => on.some((k) => e.name.endsWith(`/css/${k}.css`))).map((e) => e.responseEnd)),

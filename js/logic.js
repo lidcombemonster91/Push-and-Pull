@@ -103,7 +103,7 @@ export function normalizeBodyLog(log) {
 export const latestBodyweight = (log) => (log?.length ? log[log.length - 1].kg : 0);
 /** Bodyweight that applies on the local day of t: the latest record on or before it; 0 (added weight only) if none. */
 export function bodyweightAt(log, t) {
-  if (!log?.length || !Number.isFinite(new Date(t).getTime())) return 0; // an undatable session gets none (Codex H3-R06)
+  if (!log?.length || usableTime(t) == null) return 0; // an undatable session gets none (Codex H3-R06); never new Date() on an object (Codex V30-R2-04)
   const k = ymd(t);
   let lo = 0, hi = log.length; // binary search: first record after k (Codex H3-IR-10)
   while (lo < hi) { const m = (lo + hi) >> 1; if (log[m].date <= k) lo = m + 1; else hi = m; }
@@ -169,8 +169,11 @@ export function sessionStats(sess, bodyweight = 0) {
       if (isPRSet(s)) prs++;
     }
   }
-  const end = sess.endedAt || Date.now();
-  return { volume, sets, prs, durationSec: Math.max(0, Math.round((end - sess.startedAt) / 1000)) };
+  // still running (no end) = up to now; an end time that is not a usable timestamp (a bad backup) counts as 0 min (H4-R2-01)
+  // a start outside the date range has no duration either (Codex V30-03)
+  const end = sess.endedAt == null ? Date.now() : usableTime(sess.endedAt) ?? sess.startedAt;
+  const durationSec = usableTime(sess.startedAt) == null ? 0 : Math.max(0, Math.round((end - sess.startedAt) / 1000));
+  return { volume, sets, prs, durationSec };
 }
 
 // Completed sessions that contain this exact exercise (same id AND same weight mode), newest first.
@@ -281,15 +284,18 @@ export function weeklyMuscleSets(sessions) {
   for (const s of sessions) {
     if (s.status !== 'done') continue;
     const wk = weekStart(s.startedAt);
-    out[wk] ||= {};
+    const acc = (out[wk] ||= new Map()); // a Map: labels like "constructor" or "__proto__" stay plain counts (Codex V30-05)
     for (const ex of s.exercises) {
       if (ex.skipped) continue;
       const n = doneCounted(ex).length;
       if (!n) continue;
-      for (const m of ex.snap.primary || []) out[wk][m] = (out[wk][m] || 0) + n;
-      for (const m of ex.snap.secondary || []) out[wk][m] = (out[wk][m] || 0) + n * 0.5;
+      // only text labels: an object from a bad backup throws when used as a key (H4-R2-02)
+      const text = (x) => (Array.isArray(x) ? x.filter((m) => typeof m === 'string') : []);
+      for (const m of text(ex.snap.primary)) acc.set(m, (acc.get(m) || 0) + n);
+      for (const m of text(ex.snap.secondary)) acc.set(m, (acc.get(m) || 0) + n * 0.5);
     }
   }
+  for (const wk of Object.keys(out)) out[wk] = Object.fromEntries(out[wk]);
   return out;
 }
 
@@ -396,7 +402,7 @@ export function validateBackup(o) {
   if (!Array.isArray(d.sessions)) return '운동 기록 데이터가 손상되었습니다.';
   const isArr = Array.isArray, str = (v) => typeof v === 'string', optNum = (v) => v == null || Number.isFinite(v);
   for (const [id, e] of Object.entries(d.exercises)) {
-    if (!e || !str(e.name) || !str(e.ko) || !isArr(e.primary) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)
+    if (!e || !str(e.name) || !str(e.ko) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)
       || ('alts' in e && (!isArr(e.alts) || !e.alts.every(str)))) return '운동 라이브러리 중 손상된 항목이 있습니다.';
   }
   for (const r of Object.values(d.routines)) {
@@ -412,7 +418,7 @@ export function validateBackup(o) {
   for (const s of d.sessions) {
     if (!s || !str(s.id) || !Number.isFinite(s.startedAt) || !isArr(s.exercises) || !['done', 'active'].includes(s.status)) return '운동 기록 중 손상된 항목이 있습니다.';
     for (const e of s.exercises) {
-      if (!e || !e.snap || !str(e.snap.name) || !MODES[e.snap.mode] || !isArr(e.sets) || !isArr(e.snap.primary || []) || !isArr(e.snap.secondary || []) || badRir(e.snap.rir) || ['rest', 'repMin', 'repMax', 'inc'].some((k) => e.snap[k] != null && !Number.isFinite(e.snap[k]))) return '운동 기록 중 손상된 항목이 있습니다.';
+      if (!e || !e.snap || !str(e.snap.name) || !MODES[e.snap.mode] || !isArr(e.sets) || badRir(e.snap.rir) || ['rest', 'repMin', 'repMax', 'inc'].some((k) => e.snap[k] != null && !Number.isFinite(e.snap[k]))) return '운동 기록 중 손상된 항목이 있습니다.';
       if (e.sets.some(badSet)) return '세트 기록 중 손상된 항목이 있습니다.';
     }
     if (s.pain != null && (!isArr(s.pain) || s.pain.some((p) => !p || !str(p.part) || !optNum(p.level) || (p.note != null && !str(p.note))))) return '통증 기록이 손상되었습니다.';

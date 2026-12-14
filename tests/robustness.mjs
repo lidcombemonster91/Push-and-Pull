@@ -282,5 +282,71 @@ for (const [w, h] of [[390, 664], [375, 553], [320, 480]]) {
   await p.waitForFunction(() => !document.querySelector('.sheetbox')); await p.waitForSelector('nav'); ok('TWO-TAB: workout finished elsewhere → full screen closes, back to Today');
   await ctx.close();
 }
+// ---- 16. bad end times and muscle labels (stored before they were checked, or in a backup): no tab breaks (H4-R2-01, H4-R2-02)
+{
+  const ctx = await b.newContext(devices['iPhone 14']); const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push('P16:' + e.message));
+  await p.clock.setFixedTime(new Date(2026, 5, 15, 12)); // mid-month, so History's default month holds every fixture (Codex V30-R2-07)
+  await p.goto(U); await p.waitForSelector('nav');
+  const bad = ['abc', {}, { valueOf: 0, toString: 0 }, [], null];
+  // all inside this month and in the past, so History's default month shows them (Codex V30-04)
+  const build = ([d, bad, pre]) => {
+    const now = Date.now(), m0 = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime();
+    const t0 = Math.max(m0 + 60e3, now - 5 * 36e5);
+    d.sessions = bad.map((endedAt, i) => ({ id: pre + i, routineId: 'r-push', routineName: 'Push Day', status: 'done', startedAt: t0 + i * 60e3, endedAt,
+      exercises: [{ exerciseId: 'pull-up', snap: { name: 'X', ko: '엑스', mode: 'machine', primary: ['등', { toString: 0 }], secondary: [{ valueOf: 0, toString: 0 }, 3, '이두'] },
+        sets: [{ id: pre + 's' + i, type: 'work', weight: 20, reps: 10, rir: 2, done: true }] }] }));
+    const ex = d.exercises['pull-up']; ex.primary = ['등', { toString: 0 }]; ex.secondary = [null, '이두'];
+    // a custom exercise whose muscle list is missing must survive and stay in its routine (Codex V30-R2-01, R2-02)
+    d.exercises['cx-bad'] = { ...ex, id: 'cx-bad', ko: '커스텀', name: 'Custom', custom: true, primary: null, secondary: 7 };
+    const items = d.routines['r-push'].items; if (!items.some((i) => i.exerciseId === 'cx-bad')) items.push({ ...items[0], exerciseId: 'cx-bad' });
+    return d;
+  };
+  const check = async (tag, pre) => {
+    for (const tab of ['today', 'history', 'progress']) {
+      await p.click(`[data-a=tab][data-id=${tab}]`);
+      assert.doesNotMatch(await p.textContent('main'), /NaN|Inval/, `${tag} ${tab}`);
+    }
+    await p.click('[data-a=tab][data-id=history]'); await p.click(`[data-a=openSession][data-id="${pre}2"]`);
+    assert.doesNotMatch(await p.textContent('main'), /NaN|Inval/, `${tag} session detail`);
+    // exact repairs, in memory and in storage (Codex V30-07)
+    for (const S of [await p.evaluate(() => window.__pp.S), await p.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')))]) {
+      assert.deepEqual(S.sessions.map((s) => s.id), bad.map((_, i) => pre + i), `${tag} records`);
+      for (const s of S.sessions) {
+        assert.equal(s.endedAt, s.startedAt, `${tag} ${s.id} end = start`);
+        assert.deepEqual([s.exercises[0].snap.primary, s.exercises[0].snap.secondary], [['등'], ['이두']], `${tag} ${s.id} snap muscles`);
+      }
+      assert.deepEqual([S.exercises['pull-up'].primary, S.exercises['pull-up'].secondary], [['등'], ['이두']], `${tag} library muscles`);
+      assert.deepEqual([S.exercises['cx-bad']?.primary, S.exercises['cx-bad']?.secondary], [[], []], `${tag} custom exercise kept`);
+    }
+  };
+  await p.evaluate(([src, bad]) => { const d = JSON.parse(localStorage.getItem('pp:v1')); localStorage.setItem('pp:v1', JSON.stringify(new Function('return ' + src)()([d, bad, 'st']))); }, [build.toString(), bad]);
+  await p.reload(); await p.waitForSelector('nav');
+  await p.evaluate(() => window.__pp.A.setGoal(3)); // any save writes the repaired data back
+  await check('stored', 'st'); ok('H4-R2: bad end times / muscle labels already on the device → Today, History, Progress and the session detail still draw');
+  let nth = 0;
+  const restore = async (data) => {
+    await p.click('[data-a=tab][data-id=settings]');
+    await p.setInputFiles('#file', { name: `b${++nth}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'push-and-pull', schema: 1, data })) });
+    await p.waitForSelector('[data-a=confirmOk]'); await p.click('[data-a=confirmOk]');
+  };
+  const data = await p.evaluate(([src, bad]) => new Function('return ' + src)()([JSON.parse(localStorage.getItem('pp:v1')), bad, 'bk']), [build.toString(), bad]);
+  await restore(data); await p.waitForSelector('nav');
+  await check('backup', 'bk'); ok('H4-R2: the same values in a restored backup are repaired, nothing breaks');
+  // muscle fields that are not lists: an active workout in a backup still draws, a library entry still starts (Codex V30-02)
+  const d2 = await p.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('pp:v1')); const t = Date.now() - 60e3;
+    d.sessions.push({ id: 'act', routineId: 'r-push', routineName: 'Push Day', status: 'active', startedAt: t, curEx: 0, pre: {}, post: null, pain: [], timeLimit: 0,
+      exercises: [{ exerciseId: 'pull-up', snap: { ...d.exercises['pull-up'], primary: null, secondary: {} }, sets: [{ id: 'a1', type: 'work', weight: 20, reps: 10, rir: 2, done: false }] }] });
+    d.activeId = 'act'; d.exercises['incline-db-press'].secondary = { a: 1 };
+    return d;
+  });
+  await restore(d2); await p.waitForSelector('main.wo .exhead');
+  await p.click('[data-a=exitWorkout]'); await p.waitForSelector('nav');
+  await p.evaluate(() => { const S = window.__pp.S; S.sessions = S.sessions.filter((s) => s.id !== 'act'); S.activeId = null; window.__pp.render(); });
+  await p.click('[data-a=tab][data-id=today]'); await p.click('[data-a=openStart][data-id="r-push"]'); await p.click('[data-a=doStart]'); await p.waitForSelector('main.wo .exhead');
+  assert.ok(await p.evaluate(() => window.__pp.S.sessions.find((s) => s.status === 'active').exercises.some((e) => e.exerciseId === 'cx-bad')), 'custom exercise in the started workout');
+  ok('H4-R2: a restored active workout with no muscle list draws; a library entry with a broken muscle field still starts (Codex V30-02)');
+  await ctx.close();
+}
 await b.close(); srv.close();
 console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : '  ✓ no page errors'); process.exit(errs.length ? 1 : 0);

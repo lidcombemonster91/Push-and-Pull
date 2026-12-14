@@ -22,7 +22,7 @@ export function tr(key, params) {
   return s;
 }
 /** Data label (muscle, equipment, default text). Unknown / user-written text is returned unchanged. */
-export const tx = (s) => (lang === 'en' && s && EN_DICT[s]) || s;
+export const tx = (s) => (lang === 'en' && typeof s === 'string' && Object.hasOwn(EN_DICT, s) && EN_DICT[s]) || s; // own entries only: "constructor" stays a label (Codex V30-R2-06)
 
 const DEF = Object.fromEntries(DEFAULT_EXERCISES.map((e) => [e.id, e]));
 const GF = { setup: 0, form: 1, mistakes: 2 };

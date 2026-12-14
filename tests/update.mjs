@@ -76,5 +76,34 @@ await b.close(); srv.close(); fs.rmSync(site, { recursive: true, force: true });
   await q.evaluate(() => navigator.serviceWorker.ready); assert.ok(await q.evaluate(async () => (await caches.keys()).includes('pp-button'))); ok('offline cache rebuilt for the new version');
   assert.deepEqual(await q.evaluate(async () => [(await caches.keys()).includes('other-app') && (await caches.keys()).includes('pp-photos'), (await navigator.serviceWorker.getRegistrations()).some((r) => r.scope.endsWith('/other/'))]), [true, true]);
   ok("the update button leaves another app's cache and service worker alone (H3-IR-06)");
+  // storage full: the button must not reload, unsaved data would be lost; the language switch neither (LB-04).
+  // No service worker here, so the browser can't take over on its own and only the button could reload the page.
+  {
+    const c3 = await b2.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' }); const r = await c3.newPage();
+    await r.goto('http://localhost:4199/'); await r.waitForSelector('nav'); await r.click('[data-a=tab][data-id=settings]');
+    for (const f of [['js/app.js', 'BUILD'], ['sw.js', 'VERSION']]) { const fp = path.join(site2, f[0]); fs.writeFileSync(fp, fs.readFileSync(fp, 'utf8').replace(`const ${f[1]} = 'pp-button'`, `const ${f[1]} = 'pp-button2'`)); }
+    const full = () => r.evaluate(() => { window.__origSet ||= Storage.prototype.setItem; const orig = window.__origSet; Storage.prototype.setItem = function (k, v) { if (k === 'pp:v1') throw new DOMException('full', 'QuotaExceededError'); return orig.call(this, k, v); }; window.__noReload = true; });
+    const roomy = () => r.evaluate(() => { Storage.prototype.setItem = window.__origSet; });
+    // the first save works, then an edit made while the new files download can't be saved: still no reload (Codex V30-01)
+    await r.route(/\/css\/app\.css$/, async (x) => { await new Promise((z) => setTimeout(z, 2500)); await x.continue(); });
+    await r.click('[data-a=checkUpdate]'); await r.waitForFunction(() => /업데이트하는 중/.test(document.getElementById('toast').textContent));
+    await full(); const goal = await r.evaluate(() => window.__pp.S.settings.weekGoal) === 5 ? 4 : 5;
+    await r.click(`[data-a=setGoal][data-id="${goal}"]`); await r.waitForFunction(() => /저장 실패/.test(document.getElementById('toast').textContent));
+    await roomy(); // space comes back before the downloads end: the final save would work, but the failed edit still stops the reload (Codex V30-R2-03)
+    await r.waitForFunction(() => /업데이트를 멈췄어요/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
+    await r.waitForTimeout(1000);
+    assert.deepEqual(await r.evaluate(() => [window.__noReload, window.__pp.S.settings.weekGoal]), [true, goal]); ok('an edit that fails to save during the download → no reload, the edit stays on screen (Codex V30-01)');
+    await r.unroute(/\/css\/app\.css$/);
+    // a failed first save stops before any update work starts (Codex V30-R2-05)
+    await full();
+    await r.evaluate(() => { window.__dl = 0; const f = window.fetch; window.fetch = (u, o) => { if (o?.cache === 'reload') window.__dl++; return f(u, o); }; });
+    await r.click('[data-a=checkUpdate]'); await r.waitForFunction(() => /업데이트를 멈췄어요/.test(document.getElementById('toast').textContent));
+    await r.waitForTimeout(1500); assert.deepEqual(await r.evaluate(() => [window.__noReload, window.__dl]), [true, 0]); ok('storage full → the update button stops and says so, no download, no reload (LB-04)');
+    const lang0 = await r.evaluate(() => [window.__pp.S.settings.lang]);
+    await r.evaluate(() => { document.getElementById('toast').textContent = ''; });
+    await r.click('[data-a=setLang][data-id=en]'); await r.waitForFunction(() => /저장 실패/.test(document.getElementById('toast').textContent)); await r.waitForTimeout(800);
+    assert.deepEqual(await r.evaluate(() => [window.__noReload, [window.__pp.S.settings.lang], document.documentElement.lang]), [true, lang0, 'ko']); ok('storage full → the language switch keeps the page and the language (LB-04)');
+    await c3.close();
+  }
   await b2.close(); srv2.close(); fs.rmSync(site2, { recursive: true, force: true });
 }
