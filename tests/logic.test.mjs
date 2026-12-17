@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/logic.js';
-import { DEFAULT_EXERCISES } from '../js/data.js';
+import { DEFAULT_EXERCISES, DEFAULT_ROUTINES, PROGRESSION } from '../js/data.js';
 
 const mkSet = (weight, reps, rir = 2, type = 'work') => ({ id: Math.random() + '', type, weight, reps, rir, done: true });
 const mkSess = (id, t, exId, sets, extra = {}, mode = 'machine') => ({
@@ -479,9 +479,13 @@ test('H3 volume with a log: each session uses its own day\'s bodyweight', () => 
   assert.equal(L.lifetimeVolume([a, b], log), 1500);
   assert.deepEqual(L.exerciseSeries([a, b], 'pull-up', log).map((p) => p.volume), [700, 800]);
   const rows = L.toCSV([a, b], log).replace('﻿', '').split('\r\n');
-  assert.equal(rows[0].split(',').at(-1), 'bodyweight_kg');
-  assert.equal(rows[1].split(',').at(-1), '70'); assert.equal(rows[2].split(',').at(-1), '80');
-  assert.equal(L.toCSV([sess(3, 10)], []).split('\r\n')[1].split(',').at(-1), '', 'no bodyweight: empty cell');
+  // looked up by name: H5 appends duration_sec and resistance after it (Codex H5-R2-14)
+  const head = rows[0].split(','), bwCol = head.indexOf('bodyweight_kg');
+  assert.ok(bwCol >= 0);
+  assert.deepEqual(head.slice(-2), ['duration_sec', 'resistance'], 'H5 columns appended at the end');
+  assert.equal(rows[1].split(',')[bwCol], '70'); assert.equal(rows[2].split(',')[bwCol], '80');
+  assert.deepEqual(rows[1].split(',').slice(-2), ['', ''], 'kg rows: new columns empty');
+  assert.equal(L.toCSV([sess(3, 10)], []).split('\r\n')[1].split(',')[bwCol], '', 'no bodyweight: empty cell');
 });
 
 test('H3 bodyweightTrend: mean of records dated d−6 … d', () => {
@@ -728,4 +732,183 @@ test('Codex V30-R2-04/06: an uncoercible start with a bodyweight log counts 0 mi
   assert.deepEqual([st.durationSec, st.volume], [0, 200]);
   const { tx } = await import('../js/i18n.js');
   for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) assert.equal(tx(k), k);
+});
+
+// ---------- H5: home workouts (time / spring modes, next step, repairs) ----------
+const h5set = (weight, reps, o = {}) => ({ type: 'work', weight, reps, rir: 2, done: true, ...o });
+const h5ex = (exerciseId, mode, sets, o = {}) => ({ exerciseId, snap: { name: exerciseId, ko: exerciseId, mode, primary: ['복근'], secondary: [], repMin: 30, repMax: 60, rir: 2, inc: 5 }, skipped: false, sets, ...o });
+const h5sess = (id, t, exercises) => ({ id, status: 'done', startedAt: t, endedAt: t + 3600e3, routineName: 'Home', exercises });
+
+test('H5 isMode: own MODES keys only', () => {
+  for (const m of ['time', 'spring', 'perHand', 'bodyweight']) assert.ok(L.isMode(m), m);
+  for (const m of [['time'], 'constructor', 'toString', 'band', null, 3]) assert.equal(L.isMode(m), false, String(m));
+});
+
+test('H5 volume: time and spring are 0 but still count as sets', () => {
+  assert.equal(L.setVolume(h5set(0, 45), 'time', 70), 0);
+  assert.equal(L.setVolume(h5set(3, 10), 'spring', 70), 0);
+  const s = h5sess('a', 1e12, [h5ex('plank', 'time', [h5set(0, 45), h5set(0, 50)]), h5ex('reformer-row', 'spring', [h5set(3, 10)])]);
+  const st = L.sessionStats(s, 70);
+  assert.equal(st.volume, 0); assert.equal(st.sets, 3);
+});
+
+test('H5 suggest time: no kg, message by rule, no reduce, cap at 600', () => {
+  const t = { repMin: 30, repMax: 60, rir: 2, inc: 5, mode: 'time' };
+  const h = (secs, o) => [h5ex('plank', 'time', secs.map((x) => h5set(0, x)), o)];
+  const up = L.suggest(h([60, 60, 60]), t, 'strict');
+  assert.equal(up.type, 'increase'); assert.equal(up.to, null); assert.doesNotMatch(up.msg, /kg/); assert.match(up.msg, /모든 세트 60초/);
+  const avg = L.suggest(h([60, 59, 59]), t, 'average');
+  assert.equal(avg.type, 'increase'); assert.match(avg.msg, /첫 세트 60초 · 평균 양호/);
+  const low = [h5ex('plank', 'time', [h5set(0, 20)]), h5ex('plank', 'time', [h5set(0, 20)])];
+  assert.equal(L.suggest(low, t, 'strict').type, 'hold', 'two misses: hold, never reduce');
+  assert.equal(L.suggest(h([600, 600]), t, 'strict').why, 'tMax', 'every set at 600: nothing longer to record');
+  assert.equal(L.suggest(h([600]), { ...t, repMax: 600 }, 'strict').type, 'hold');
+});
+
+test('H5 suggest spring: steps of 1 within 1..20, manual by default', () => {
+  const t = { repMin: 10, repMax: 12, rir: 2, inc: 2.5, mode: 'spring' };
+  const h = (ws, reps) => [h5ex('reformer-row', 'spring', ws.map((w) => h5set(w, reps)))];
+  const up = L.suggest(h([3, 3], 12), t, 'strict');
+  assert.equal(up.type, 'increase'); assert.equal(up.to, 4); assert.match(up.msg, /스프링 4개/); assert.doesNotMatch(up.msg, /kg/);
+  assert.equal(L.suggest(h([20, 20], 12), t, 'strict').type, 'hold', 'already 20');
+  const miss = (w) => [...h([w], 8), ...h([w], 8)];
+  assert.equal(L.suggest(miss(1), t, 'strict').type, 'hold', 'at 1: hold, never 0');
+  const r = L.suggest(miss(2), t, 'strict'); assert.equal(r.type, 'reduce'); assert.equal(r.to, 1);
+  assert.equal(L.ruleOf({ mode: 'spring' }), 'manual');
+  assert.equal(L.ruleOf({ mode: 'spring', rule: 'average' }), 'average');
+  assert.equal(L.ruleOf({ mode: 'spring', rule: ['strict'] }), 'manual', 'a non-string rule is not a rule');
+  assert.equal(L.ruleOf({ mode: 'perHand' }), 'strict');
+  for (const e of DEFAULT_EXERCISES.filter((x) => x.mode === 'spring')) assert.equal(L.ruleOf(e), 'manual', e.id);
+});
+
+test('H5 exerciseSeries: modes are kept apart when asked, spring has no e1RM', () => {
+  const a = h5sess('a', 1e12, [h5ex('x', 'bodyweight', [h5set(0, 10)])]);
+  const b = h5sess('b', 1e12 + 86400e3, [h5ex('x', 'time', [h5set(0, 45), h5set(0, 50)])]);
+  assert.equal(L.exerciseSeries([a, b], 'x', 0).length, 2, 'no mode: as before');
+  const t = L.exerciseSeries([a, b], 'x', 0, 'time');
+  assert.equal(t.length, 1); assert.equal(t[0].reps, 50); assert.equal(t[0].volume, 0);
+  const sp = L.exerciseSeries([h5sess('c', 1e12, [h5ex('y', 'spring', [h5set(3, 10)])])], 'y', 0, 'spring');
+  assert.equal(sp[0].maxW, 3); assert.equal(sp[0].e1rm, 0);
+});
+
+test('H5 CSV: seconds and springs in their own columns', () => {
+  const s = h5sess('a', new Date(2026, 11, 14, 10).getTime(), [
+    h5ex('plank', 'time', [h5set(0, 45), h5set(0, 20, { type: 'warmup' })]),
+    h5ex('reformer-row', 'spring', [h5set(3, 10)]),
+    h5ex('reformer-bridge', 'spring', [h5set(2, 10)], { skipped: true }),
+    { ...h5ex('db', 'perHand', [h5set(10, 8)]), snap: { name: 'db', ko: 'db', mode: 'perHand', primary: [], secondary: [] } },
+  ]);
+  const rows = L.toCSV([s]).replace('﻿', '').split('\r\n').map((r) => r.split(','));
+  const c = Object.fromEntries(rows[0].map((h, i) => [h, i]));
+  const [plank, warm, spring, skipped, db] = rows.slice(1);
+  assert.equal(plank[c.weight_kg], ''); assert.equal(plank[c.reps], ''); assert.equal(plank[c.duration_sec], '45'); assert.equal(plank[c.volume_kg], '0'); assert.equal(plank[c.est_1rm], '');
+  assert.equal(warm[c.volume_kg], '', 'a timed warm-up is not counted');
+  assert.equal(spring[c.weight_kg], ''); assert.equal(spring[c.resistance], '3'); assert.equal(spring[c.reps], '10'); assert.equal(spring[c.est_1rm], ''); assert.equal(spring[c.volume_kg], '0');
+  assert.equal(skipped[c.volume_kg], '', 'skipped exercise: empty as before');
+  assert.equal(db[c.weight_kg], '10'); assert.equal(db[c.duration_sec], ''); assert.equal(db[c.resistance], ''); assert.equal(db[c.volume_kg], '160');
+});
+
+test('H5 estimateSec / fitToTime: holds count their target seconds', () => {
+  const modeOf = (id) => (id === 'plank' ? 'time' : 'perHand');
+  const hold = { exerciseId: 'plank', sets: 3, repMin: 60, repMax: 90, rest: 90 };
+  assert.equal(L.estimateSec([hold], 40, modeOf), 3 * (90 + 90));
+  assert.equal(L.estimateSec([hold]), 3 * (40 + 90), 'without a mode lookup: as before');
+  const rep = { exerciseId: 'db', sets: 3, repMin: 8, repMax: 12, rest: 90 };
+  assert.equal(L.estimateSec([rep], 40, modeOf), 3 * 130);
+  const big = { exerciseId: 'plank', sets: 2, repMin: 600, repMax: 600, rest: 600 };
+  const f = L.fitToTime([big], 30, 40, modeOf);
+  assert.equal(f.estSec, 2400); assert.equal(f.over, true); assert.equal(f.removedSets, 0);
+});
+
+test('H5 progressionTarget: built-in, finished prescription, increase only', () => {
+  const lib = Object.fromEntries(DEFAULT_EXERCISES.map((e) => [e.id, e]));
+  const inc = { type: 'increase' };
+  const last = (n, planned) => ({ ...h5ex('knee-push-up', 'bodyweight', Array.from({ length: n }, () => h5set(0, 20))), planned });
+  assert.equal(L.progressionTarget('knee-push-up', lib['knee-push-up'], lib, 'bodyweight', inc, last(3, 3)), 'push-up');
+  assert.equal(L.progressionTarget('negative-pull-up', lib['negative-pull-up'], lib, 'bodyweight', inc, { ...last(3, 3), exerciseId: 'negative-pull-up' }), 'pull-up');
+  assert.equal(L.progressionTarget('glute-bridge', lib['glute-bridge'], lib, 'bodyweight', inc, last(3, 3)), 'single-leg-glute-bridge');
+  assert.equal(L.progressionTarget('knee-push-up', lib['knee-push-up'], lib, 'bodyweight', inc, last(1, 3)), null, 'finished early');
+  for (const p of [undefined, 0, '3', {}]) assert.equal(L.progressionTarget('knee-push-up', lib['knee-push-up'], lib, 'bodyweight', inc, last(3, p)), null, 'planned ' + JSON.stringify(p));
+  assert.equal(L.progressionTarget('knee-push-up', lib['knee-push-up'], lib, 'bodyweight', { type: 'hold' }, last(3, 3)), null);
+  assert.equal(L.progressionTarget('knee-push-up', { ...lib['knee-push-up'], custom: true }, lib, 'bodyweight', inc, last(3, 3)), null, 'custom');
+  const noPush = { ...lib }; delete noPush['push-up'];
+  assert.equal(L.progressionTarget('knee-push-up', lib['knee-push-up'], noPush, 'bodyweight', inc, last(3, 3)), null, 'target deleted');
+  assert.equal(L.progressionTarget('knee-push-up', lib['knee-push-up'], lib, 'perHand', inc, last(3, 3)), null, 'other mode');
+  assert.equal(L.progressionTarget('push-up', lib['push-up'], lib, 'bodyweight', inc, last(3, 3)), null, 'existing push-up has no next step');
+});
+
+test('H5 repairH5: narrow fixes, never invents a measurement, never throws', () => {
+  const d = {
+    settings: { place: 'x' },
+    exercises: { plank: { mode: 'time', repMin: 900, repMax: 30 }, row: { mode: 'spring', repMin: 8, repMax: 12 } },
+    routines: { r: { items: [{ exerciseId: 'plank', repMin: 0.4, repMax: 1000 }, { exerciseId: 'row', repMin: 900, repMax: 900 }] } },
+    sessions: [{ exercises: [
+      { snap: { mode: 'time', repMin: 30, repMax: 900 }, planned: 0, sets: [{ done: true, weight: 5, reps: 701 }, { done: true, reps: null }, { done: true, reps: {} }, { done: false, reps: null, weight: null }] },
+      { snap: { mode: 'spring' }, planned: 3, sets: [{ done: true, weight: 2.5, reps: 10, pr: true }, { done: true, weight: 'x', reps: 10 }, { done: false, weight: null }] },
+      { snap: { mode: 'perHand' }, planned: '3', sets: [{ done: true, weight: 2.5, reps: 10, pr: true }] },
+    ] }],
+  };
+  assert.equal(L.repairH5(d), true);
+  assert.equal(d.settings.place, 'gym');
+  assert.deepEqual([d.exercises.plank.repMin, d.exercises.plank.repMax], [30, 600]);
+  assert.deepEqual([d.routines.r.items[0].repMin, d.routines.r.items[0].repMax], [1, 600]);
+  assert.deepEqual([d.routines.r.items[1].repMin, d.routines.r.items[1].repMax], [900, 900], 'reps items untouched');
+  const [t, sp, kg] = d.sessions[0].exercises;
+  assert.equal(t.snap.repMax, 600); assert.ok(!('planned' in t)); assert.equal(sp.planned, 3); assert.ok(!('planned' in kg));
+  assert.deepEqual(t.sets.map((s) => [s.done, s.weight, s.reps]), [[true, 0, 600], [false, 0, null], [false, 0, null], [false, 0, null]]);
+  assert.deepEqual(sp.sets.map((s) => [s.done, s.weight, 'pr' in s]), [[true, 3, false], [false, null, false], [false, null, false]]);
+  assert.equal(kg.sets[0].weight, 2.5); assert.equal(kg.sets[0].pr, true, 'kg sets untouched');
+  assert.equal(L.repairH5(d), false, 'idempotent');
+  assert.doesNotThrow(() => L.repairH5({ exercises: null, routines: [], sessions: [null, { exercises: [null, { snap: null }] }] }));
+});
+
+test('H5 data: home routines, exercises and backup check', () => {
+  const ids = new Set(DEFAULT_EXERCISES.map((e) => e.id));
+  for (const e of DEFAULT_EXERCISES) for (const a of e.alts) assert.ok(ids.has(a), `${e.id} alt ${a}`);
+  for (const [from, to] of Object.entries(PROGRESSION)) { assert.ok(ids.has(from) && ids.has(to)); assert.ok(!['push-up', 'pull-up'].includes(from)); }
+  const home = DEFAULT_ROUTINES.filter((r) => r.place === 'home');
+  assert.deepEqual(home.map((r) => r.id), ['r-home-a', 'r-home-b', 'r-home-db', 'r-home-reformer']);
+  for (const r of home) for (const it of r.items) {
+    const e = DEFAULT_EXERCISES.find((x) => x.id === it.exerciseId);
+    assert.notEqual(e.equipment, '바벨'); assert.notEqual(e.equipment, '머신'); assert.notEqual(e.equipment, '케이블');
+    assert.doesNotMatch(e.setup, /벤치(?! 없이)/, `${e.id}: no bench at home`);
+  }
+  for (const e of DEFAULT_EXERCISES.filter((x) => x.mode === 'time')) assert.match(e.breath, /버티는 동안/, e.id);
+  const bk = (mode) => ({ app: L.APP_ID, schema: 1, data: { exercises: { x: { name: 'X', ko: 'X', mode, sets: 3, repMin: 1, repMax: 2, rest: 60, inc: 1 } }, routines: {}, sessions: [] } });
+  assert.equal(L.validateBackup(bk('time')), null); assert.equal(L.validateBackup(bk('spring')), null);
+  assert.notEqual(L.validateBackup(bk(['time'])), null); assert.notEqual(L.validateBackup(bk('constructor')), null);
+});
+
+test('H5 code check 1 (CR-01, 03, 04): a malformed backup is refused at the door, nothing half-repaired', () => {
+  const ex = { name: 'P', ko: 'P', mode: 'time', sets: 3, repMin: 30, repMax: 60, rest: 60, inc: 1 };
+  const bk = ({ lib = ex, sess = {}, set = null, data = {} } = {}) => ({ app: L.APP_ID, schema: 1, data: {
+    exercises: { p: lib }, routines: {}, ...data,
+    sessions: [{ id: 's', startedAt: 1, status: 'done', exercises: [{ snap: { name: 'P', mode: lib.mode, repMin: 30, repMax: 60 }, sets: set ? [set] : [] }], ...sess }] } });
+  assert.equal(L.validateBackup(bk()), null);
+  assert.equal(L.validateBackup(bk({ sess: { routineId: 'r-home-a' } })), null);
+  assert.equal(L.validateBackup(bk({ sess: { routineId: null } })), null, 'a deleted routine is fine');
+  assert.ok(L.validateBackup(bk({ sess: { routineId: { toString: 1 } } })), 'CR-01: a routine id that is not text');
+  assert.ok(L.validateBackup(bk({ data: { activeId: {} } })), 'CR-01: an active id that is not text');
+  const t = (reps, done = true) => bk({ set: { type: 'work', done, weight: 0, reps, rir: null } });
+  assert.equal(L.validateBackup(t(45)), null);
+  assert.equal(L.validateBackup(t(0, false)), null, 'a pending hold may be empty');
+  for (const bad of [0, -5, 601, 30.5, null]) assert.ok(L.validateBackup(t(bad)), `CR-03/04: completed hold ${bad}`);
+  assert.ok(L.validateBackup(bk({ set: { type: 'work', done: true, weight: 0, reps: '30', rir: null } })), 'CR-04: a string is refused');
+  const sp = (weight) => bk({ lib: { ...ex, mode: 'spring', repMin: 8, repMax: 12 }, set: { type: 'work', done: true, weight, reps: 10, rir: null } });
+  assert.equal(L.validateBackup(sp(3)), null);
+  for (const bad of [0, -3, 21, 2.5, null]) assert.ok(L.validateBackup(sp(bad)), `CR-03: completed springs ${bad}`);
+  for (const [a, b] of [[0, 60], [30, 601], [60, 30], [1.5, 60]]) assert.ok(L.validateBackup(bk({ lib: { ...ex, repMin: a, repMax: b } })), `time targets ${a}-${b}`);
+});
+
+test('H5 code check 1 (CR-03, 05): stored data is still repaired on load, never inventing a measurement', () => {
+  const d = { exercises: {}, routines: {}, sessions: [{ exercises: [
+    { snap: { mode: 'time', repMax: 900 }, sets: [{ type: 'work', done: true, reps: 0, pr: true, doneAt: 5 }, { type: 'work', done: true, reps: -4 }, { type: 'work', done: true, reps: null, pr: true, doneAt: 5 }] },
+    { snap: { mode: 'spring' }, sets: [{ type: 'work', done: true, weight: -3, reps: 10, doneAt: 5 }] },
+  ] }] };
+  assert.equal(L.repairH5(d), true);
+  const [t, sp] = d.sessions[0].exercises;
+  for (const s of [...t.sets, ...sp.sets]) { assert.equal(s.done, false); assert.ok(!s.pr && !('doneAt' in s), 'CR-05: no PR or time left on a dropped set'); }
+  assert.deepEqual([t.snap.repMin, t.snap.repMax], [30, 600], 'CR-03: a missing bound takes the default');
+  assert.equal(L.repairH5(d), false, 'idempotent');
+  assert.equal(L.isPRSet({ type: 'work', pr: true, done: false }), false, 'CR-05: an undone set is never a PR');
 });

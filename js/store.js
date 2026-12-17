@@ -1,11 +1,11 @@
-import { DEFAULT_EXERCISES, DEFAULT_ROUTINES } from './data.js';
-import { APP_ID, SCHEMA, validateBackup, normGoal, normalizeSets, normalizeBodyLog, latestBodyweight, earliestDayKey, validKg, usableTime } from './logic.js';
+import { DEFAULT_EXERCISES, DEFAULT_ROUTINES, HOME_ROUTINES, NEW_V31 } from './data.js';
+import { APP_ID, SCHEMA, validateBackup, normGoal, normalizeSets, normalizeBodyLog, latestBodyweight, earliestDayKey, validKg, usableTime, repairH5 } from './logic.js';
 
 const KEY = 'pp:v1';
 const DB_DEFAULT = Array.from({ length: 20 }, (_, i) => (i + 1) * 2); // 2..40 kg, editable in Settings
 export const uid = () => (globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const defaultSettings = () => ({ sound: true, vibrate: true, wakeLock: true, barWeight: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], dumbbells: [...DB_DEFAULT], bodyweight: 0, warmupRest: 45, alarmVol: 6, weekGoal: 3, theme: 'apple' });
+const defaultSettings = () => ({ sound: true, vibrate: true, wakeLock: true, barWeight: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], dumbbells: [...DB_DEFAULT], bodyweight: 0, warmupRest: 45, alarmVol: 6, weekGoal: 3, theme: 'apple', place: 'gym' });
 
 /** The whole persisted document. Shaped so a future cloud sync can diff by id + updatedAt. */
 export const S = {
@@ -25,11 +25,18 @@ export const status = { memoryOnly: false, lastError: null, corrupt: false, fail
 let onError = () => {};
 export const setErrorHandler = (f) => (onError = f);
 
-/** A fresh copy of a built-in routine (new item ids). */
-const builtinRoutine = (r) => ({ id: r.id, name: r.name, desc: r.desc, builtin: true, addon: !!r.addon, updatedAt: Date.now(), items: r.items.map((i) => ({ id: uid(), ...i })) });
+/** A fresh copy of a built-in routine (new item ids). Keeps its place (Codex H5-01). Items whose exercise is not in the
+ *  library are left out, so the list, the estimate and the started workout agree (Codex H5-15). When the user changed
+ *  an exercise between seconds and reps, its own targets replace the shipped ones (Codex H5-R3-04). */
+const builtinRoutine = (r) => ({ id: r.id, name: r.name, desc: r.desc, builtin: true, addon: !!r.addon, ...(r.place === 'home' ? { place: 'home' } : {}), updatedAt: Date.now(),
+  items: r.items.filter((i) => Object.hasOwn(S.exercises, i.exerciseId)).map((i) => {
+    const it = { id: uid(), ...i }, cur = S.exercises[i.exerciseId], def = DEFAULT_EXERCISES.find((e) => e.id === i.exerciseId);
+    if (def && cur && (cur.mode === 'time') !== (def.mode === 'time')) { it.repMin = cur.repMin; it.repMax = cur.repMax; }
+    return it;
+  }) });
 
 function seed() {
-  S.meta = { ...(S.meta || {}), absV11: true, exV19b: true, assistV25: true, bwLogV27: true }; // fresh installs already get the abs session and the pp-v19 exercises
+  S.meta = { ...(S.meta || {}), absV11: true, exV19b: true, assistV25: true, bwLogV27: true, homeV31: true }; // fresh installs already get the abs session and the pp-v19 exercises
   S.exercises = {};
   for (const e of DEFAULT_EXERCISES) S.exercises[e.id] = clone(e);
   S.routines = {}; S.routineOrder = [];
@@ -44,7 +51,9 @@ export function restoreDefaults() {
   let n = 0;
   for (const e of DEFAULT_EXERCISES) if (!S.exercises[e.id]) { S.exercises[e.id] = clone(e); n++; }
   for (const r of DEFAULT_ROUTINES) if (!S.routines[r.id]) {
-    S.routines[r.id] = builtinRoutine(r);
+    const nr = builtinRoutine(r);
+    if (!nr.items.length) continue;
+    S.routines[r.id] = nr;
     S.routineOrder.push(r.id); n++;
   }
   save();
@@ -91,6 +100,7 @@ function adopt(d) {
     if (s.status === 'done' && usableTime(s.endedAt) == null && Number.isFinite(s.startedAt)) s.endedAt = s.startedAt;
     for (const ex of Array.isArray(s.exercises) ? s.exercises : []) if (ex?.snap && typeof ex.snap === 'object') { textOnly(ex.snap, 'primary'); textOnly(ex.snap, 'secondary'); }
   }
+  repairH5(S); // H5: place, seconds / springs in range, no spring PR marks, planned counts (never rejects the data)
   S.schema = SCHEMA;
 }
 
@@ -164,6 +174,16 @@ function migrate() {
     const x = S.exercises['assisted-pull-up'];
     if (x && !x.custom) x.assist = true;
     S.meta.assistV25 = true;
+    save();
+  }
+  if (!S.meta.homeV31) { // pp-v31 (H5): 20 home exercises, then the 4 home routines built from what the library now has
+    for (const id of NEW_V31) if (!S.exercises[id]) S.exercises[id] = clone(DEFAULT_EXERCISES.find((e) => e.id === id));
+    for (const id of HOME_ROUTINES) {
+      if (S.routines[id]) continue;
+      const r = builtinRoutine(DEFAULT_ROUTINES.find((x) => x.id === id));
+      if (r.items.length) { S.routines[id] = r; S.routineOrder.push(id); }
+    }
+    S.meta.homeV31 = true;
     save();
   }
   if (bwMoved) save(); // the moved bodyweight must survive a reload (an earlier step may already have saved it)

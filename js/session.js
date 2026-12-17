@@ -3,7 +3,7 @@
 import * as L from './logic.js';
 
 export function snapOf(ex, cfg) {
-  return { name: ex.name, ko: ex.ko, mode: ex.mode, primary: [...ex.primary], secondary: [...(ex.secondary || [])], repMin: cfg.repMin, repMax: cfg.repMax, rir: cfg.rir, rest: cfg.rest, inc: ex.inc, rule: ex.rule || 'strict', equip: ex.equipment, assist: !!ex.assist };
+  return { name: ex.name, ko: ex.ko, mode: ex.mode, primary: [...ex.primary], secondary: [...(ex.secondary || [])], repMin: cfg.repMin, repMax: cfg.repMax, rir: cfg.rir, rest: cfg.rest, inc: ex.inc, rule: L.ruleOf(ex), equip: ex.equipment, assist: !!ex.assist };
 }
 
 export const newSet = (id, type, weight, reps, rir) => ({ id, type, weight, reps, rir, done: false, def: weight });
@@ -15,7 +15,8 @@ export function buildExercise(lib, exerciseId, cfg, lastEx, makeId) {
   for (let i = 0; i < cfg.sets; i++) {
     const p = pw.length ? pw[Math.min(i, pw.length - 1)] : null;
     // First time: weight stays empty (never invent a weight). Reps default to previous reps / range floor.
-    sets.push(newSet(makeId(), 'work', p ? p.weight : null, p ? p.reps : cfg.repMin, cfg.rir));
+    // a timed set carries no weight (H5): 0, never null, so it never asks for one
+    sets.push(newSet(makeId(), 'work', lib.mode === 'time' ? 0 : p ? p.weight : null, p ? p.reps : cfg.repMin, cfg.rir));
   }
   return { id: makeId(), exerciseId, snap: snapOf(lib, cfg), skipped: false, formBreak: false, note: '', sets };
 }
@@ -27,7 +28,7 @@ const ASSISTED = 'assisted-pull-up'; // lower displayed weight = harder, so % wa
 /** How warm-ups are loaded: 'barbell' | 'dumbbell' | 'step', or null (no warm-up button).
  *  Decided by the session snapshot; old snapshots (no equip) look at the library, then fall back safely. */
 export function warmKind(snap, lib, exerciseId) {
-  if (!snap || snap.mode === 'bodyweight') return null;
+  if (!snap || snap.mode === 'bodyweight' || L.noLoad(snap.mode)) return null; // H5: no warm-ups for holds or springs
   if (exerciseId === ASSISTED) return null;
   const src = snap.equip != null ? snap : lib ? { equip: lib.equipment, assist: !!lib.assist } : null;
   if (src?.assist) return null;
@@ -78,13 +79,32 @@ export const restFor = (ex, st, warmupRest) => (Number.isFinite(st.rest) ? st.re
 /** Why a set cannot be completed: 'reps' | 'weight' | null. */
 export function setInvalid(ex, st) {
   if (!(st.reps > 0)) return 'reps';
-  if (ex.snap.mode !== 'bodyweight' && !(st.weight > 0)) return 'weight';
+  const m = ex.snap.mode;
+  if (m === 'time') return null; // seconds only (H5)
+  if (m === 'spring') return st.weight >= 1 ? null : 'weight';
+  if (m !== 'bodyweight' && !(st.weight > 0)) return 'weight';
   return null;
+}
+/** H5: keep a completed measurement in range: seconds 1..600, springs 1..20, whole numbers; a timed set weighs 0. */
+export function clampDone(ex, st) {
+  const m = ex.snap.mode;
+  if (m === 'time') { st.weight = 0; if (st.reps > 0) st.reps = L.clampInt(st.reps, 1, L.TIME_MAX); }
+  if (m === 'spring' && st.weight > 0) st.weight = L.clampInt(st.weight, 1, L.SPRING_MAX);
 }
 
 /** PR = heavier than, or a better e1RM than, every earlier work set (past sessions + this one). Needs some past history. */
 export function isPR(sessions, sess, ex, st) {
-  if (!L.isMain(st) || !(st.weight > 0)) return false;
+  const m = ex.snap.mode;
+  if (!L.isMain(st) || m === 'spring') return false; // springs have no records (H5)
+  if (m === 'time') { // the longest hold wins (H5)
+    if (!(st.reps > 0)) return false;
+    const b = L.bestBefore(sessions, ex.exerciseId, m, sess.id);
+    if (!b.any) return false;
+    let best = b.bestReps;
+    for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId && o.snap.mode === m && (o === ex || !o.skipped)) for (const s of L.doneWork(o)) if (s !== st) best = Math.max(best, s.reps);
+    return st.reps > best;
+  }
+  if (!(st.weight > 0)) return false;
   const b = L.bestBefore(sessions, ex.exerciseId, ex.snap.mode, sess.id);
   if (!b.any) return false;
   let maxW = b.maxW, best1 = b.best1;
@@ -144,6 +164,7 @@ export function afterSet(sess, ex, idx) {
 /** Finishing: drop sets that were never done; an exercise with none left counts as skipped. */
 export function closeOut(sess) {
   for (const ex of sess.exercises) {
+    ex.planned = ex.sets.filter(L.isMain).length; // the prescription, before undone sets go: the next-step card needs it (H5)
     ex.sets = ex.sets.filter((s) => s.done);
     if (!ex.sets.length) ex.skipped = true;
   }

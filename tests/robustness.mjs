@@ -193,7 +193,7 @@ for (const [w, h] of [[390, 664], [375, 553], [320, 480]]) {
   await p.click('[data-a=exitWorkout]'); assert.match(await p.textContent('.row.routine.addon'), /진행 중인 운동에 추가/); ok('ABS: during a workout the Today card offers "진행 중인 운동에 추가"');
   await p.click('[data-a=resume]'); await p.fill('[data-c=wInput]', '30'); await p.dispatchEvent('[data-c=wInput]', 'change'); await p.click('[data-a=complete]'); await p.click('[data-a=tStop]');
   await p.click('[data-a=openFinish]'); await p.click('[data-a=doFinish]'); await p.keyboard.press('Escape');
-  assert.equal(await p.evaluate(() => window.__pp.S.routineOrder.filter((id) => !window.__pp.S.routines[id].addon).length), 4);
+  assert.equal(await p.evaluate(() => window.__pp.S.routineOrder.filter((id) => !window.__pp.S.routines[id].addon && window.__pp.S.routines[id].place !== 'home').length), 4);
   assert.match(await p.textContent('.row.routine.next'), /Pull Day/); ok('ABS: rotation ignores add-on sessions (after Push comes Pull)');
   await p.click('[data-a=openStart][data-id="r-abs"]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel'); ok('ABS: can also be done on its own');
   await ctx.close();

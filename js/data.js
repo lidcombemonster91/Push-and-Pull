@@ -5,6 +5,7 @@ const DEF = {
   pull: { breath: '당길 때 내쉬고, 돌아올 때 들이마십니다.', tempo: '당기기 1~2초 · 이완 2~3초 · 반동 없이' },
   legs: { breath: '내려갈 때 들이마시고, 올라올 때 내쉽니다.', tempo: '내리기 2~3초 · 올리기 1~2초' },
   iso: { breath: '힘을 주는 구간에서 내쉬고, 돌아올 때 들이마십니다.', tempo: '올리기 1~2초 · 내리기 2~3초 · 정점에서 잠깐 멈춤' },
+  hold: { breath: '버티는 동안 짧게 계속 숨을 쉽니다. 숨을 참지 않습니다.', tempo: '자세를 만든 뒤 정해진 시간 동안 움직이지 않고 버팁니다.' }, // H5 timed holds
 };
 const X = (id, ko, name, o) => {
   const d = DEF[o.kind || 'push'];
@@ -12,7 +13,7 @@ const X = (id, ko, name, o) => {
     id, name, ko, primary: o.p, secondary: o.s || [], equipment: o.eq, mode: o.mode,
     sets: o.n, repMin: o.r[0], repMax: o.r[1], rir: o.rir ?? 2, rest: o.rest, inc: o.inc,
     setup: o.setup, form: o.form, breath: o.breath || d.breath, tempo: o.tempo || d.tempo, mistakes: o.mis,
-    alts: o.alts || [], custom: false, ...(o.assist ? { assist: true } : {}),
+    alts: o.alts || [], custom: false, ...(o.assist ? { assist: true } : {}), ...(o.rule ? { rule: o.rule } : {}),
   };
 };
 
@@ -154,7 +155,30 @@ export const DEFAULT_EXERCISES = [
   X('decline-crunch', '디클라인 크런치', 'Decline Crunch', { p: ['복근'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [12, 15], rest: 45, inc: 2.5, kind: 'iso', setup: '디클라인 벤치에 발을 걸고 눕습니다. 손은 가슴 앞에 모읍니다(어려우면 원판을 안음).', form: '턱을 살짝 당기고 등을 위에서부터 둥글게 말아 올라온 뒤 천천히 내려갑니다.', mis: '손으로 목을 당김 · 허리를 곧게 편 채 고관절로만 일어남 · 반동', alts: ['cable-crunch', 'machine-crunch'] }),
   X('captains-chair-knee-raise', '캡틴스 체어 니 레이즈', "Captain's Chair Knee Raise", { p: ['복근'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [10, 15], rest: 45, inc: 2.5, kind: 'iso', setup: '캡틴스 체어(팔꿈치 받침대)에 팔뚝을 올리고 등을 패드에 붙입니다.', form: '무릎을 가슴 쪽으로 올리며 골반을 말아 올리고, 다리를 천천히 내립니다.', mis: '다리를 흔들어 반동 · 골반을 말지 않고 다리만 듦 · 어깨 으쓱', alts: ['hanging-leg-raise', 'reverse-crunch'] }),
   X('walking-lunge', '워킹 런지', 'Walking Lunge', { p: ['대퇴사두', '둔근'], eq: '덤벨', mode: 'perHand', n: 3, r: [10, 12], rest: 90, inc: 2, kind: 'legs', setup: '덤벨을 양손에 들고 곧게 섭니다.', form: '보폭을 크게, 뒷무릎이 바닥에 닿기 직전까지.', mis: '상체 숙임 · 보폭이 짧음' }),
+  // ---------- Home (pp-v31, H5): bodyweight, pull-up bar, dumbbells (no bench), reformer ----------
+  X('bw-squat', '맨몸 스쿼트', 'Bodyweight Squat', { p: ['대퇴사두', '둔근'], s: ['햄스트링'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [15, 25], rest: 60, inc: 2.5, kind: 'legs', setup: '발을 어깨너비로 벌리고 발끝을 살짝 바깥으로 둡니다. 팔은 앞으로 뻗거나 가슴 앞에 모읍니다.', form: '엉덩이를 뒤로 빼며 허벅지가 바닥과 평행할 때까지 앉았다가 발 전체로 밀어 일어섭니다.', mis: '무릎이 안으로 모임 · 뒤꿈치가 뜸 · 반만 앉음', alts: ['goblet-squat', 'reverse-lunge'] }),
+  X('reverse-lunge', '리버스 런지', 'Reverse Lunge', { p: ['대퇴사두', '둔근'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [10, 15], rest: 60, inc: 2.5, kind: 'legs', setup: '곧게 서서 손을 허리에 둡니다. 횟수는 한쪽 기준입니다.', form: '한 발을 크게 뒤로 내디뎌 뒷무릎이 바닥에 닿기 직전까지 내려갔다가 앞발로 밀어 돌아옵니다. 한쪽을 다 하고 반대쪽.', mis: '앞무릎이 안으로 모임 · 상체가 앞으로 숙여짐 · 보폭이 짧음', alts: ['bw-squat'] }),
+  X('glute-bridge', '글루트 브리지', 'Glute Bridge', { p: ['둔근'], s: ['햄스트링'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [15, 20], rest: 60, inc: 2.5, kind: 'legs', setup: '바닥에 누워 무릎을 세우고 발을 엉덩이 가까이 엉덩이너비로 둡니다.', form: '뒤꿈치로 바닥을 밀어 엉덩이를 어깨~무릎이 일직선이 될 때까지 올리고 1초 조인 뒤 천천히 내립니다.', mis: '허리를 꺾어 올림 · 발끝으로 밈 · 위에서 조이지 않음', alts: ['single-leg-glute-bridge'] }),
+  X('single-leg-glute-bridge', '싱글 레그 글루트 브리지', 'Single-Leg Glute Bridge', { p: ['둔근'], s: ['햄스트링'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [10, 15], rest: 60, inc: 2.5, kind: 'legs', setup: '글루트 브리지 자세에서 한 다리를 들어 무릎을 가슴 쪽으로 당기거나 곧게 뻗습니다. 횟수는 한쪽 기준입니다.', form: '바닥에 둔 발의 뒤꿈치로 밀어 골반을 수평으로 유지한 채 올리고 천천히 내립니다. 한쪽을 다 하고 반대쪽.', mis: '골반이 한쪽으로 기울어짐 · 허리를 꺾음', alts: ['glute-bridge'] }),
+  X('knee-push-up', '무릎 푸시업', 'Knee Push-up', { p: ['가슴'], s: ['어깨', '삼두'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [10, 20], rest: 60, inc: 2.5, setup: '무릎을 바닥에 대고 손을 어깨너비보다 약간 넓게 짚습니다. 머리부터 무릎까지 일직선.', form: '코어를 조인 채 가슴이 바닥에 닿기 직전까지 내렸다가 밀어 올립니다.', mis: '엉덩이가 뒤로 빠짐 · 허리 처짐 · 팔꿈치를 90°로 벌림', alts: ['push-up'] }),
+  X('pike-push-up', '파이크 푸시업', 'Pike Push-up', { p: ['어깨'], s: ['삼두'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [6, 12], rest: 75, inc: 2.5, setup: '푸시업 자세에서 엉덩이를 높이 들어 몸을 거꾸로 된 V자로 만듭니다.', form: '팔꿈치를 굽혀 정수리가 손 사이 바닥 쪽으로 내려가게 했다가 밀어 올립니다.', mis: '엉덩이가 내려가 일반 푸시업이 됨 · 팔꿈치가 옆으로 벌어짐 · 머리를 바닥에 부딪힘', alts: ['knee-push-up'] }),
+  X('plank', '플랭크', 'Plank', { p: ['복근'], eq: '맨몸', mode: 'time', n: 3, r: [30, 60], rest: 60, inc: 5, kind: 'hold', setup: '팔꿈치를 어깨 바로 아래에 대고 엎드려 발끝으로 몸을 띄웁니다.', form: '머리부터 발뒤꿈치까지 일직선을 만들고 배와 엉덩이에 힘을 준 채 버팁니다.', mis: '허리가 처짐 · 엉덩이가 너무 높음 · 숨을 참음', alts: ['hollow-hold', 'side-plank'] }),
+  X('side-plank', '사이드 플랭크', 'Side Plank', { p: ['복근'], eq: '맨몸', mode: 'time', n: 2, r: [20, 40], rest: 45, inc: 5, kind: 'hold', setup: '옆으로 누워 아래쪽 팔꿈치를 어깨 바로 아래에 대고 다리를 포갭니다. 시간은 한쪽 기준입니다.', form: '골반을 들어 머리부터 발까지 일직선으로 만들고 버팁니다. 한쪽을 다 하고 반대쪽.', mis: '골반이 처짐 · 몸이 앞뒤로 기울어짐', alts: ['plank'] }),
+  X('hollow-hold', '할로우 홀드', 'Hollow Hold', { p: ['복근'], eq: '맨몸', mode: 'time', n: 2, r: [20, 40], rest: 45, inc: 5, kind: 'hold', setup: '바닥에 누워 허리를 바닥에 붙이고 팔을 머리 위로 뻗습니다.', form: '어깨와 다리를 바닥에서 살짝 들어 몸을 바나나 모양으로 만들고, 허리가 뜨지 않게 버팁니다. 어려우면 무릎을 굽힙니다.', mis: '허리가 바닥에서 뜸 · 목에 힘이 들어감', alts: ['plank'] }),
+  X('chin-up', '친업', 'Chin-up', { p: ['등', '이두'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [5, 10], rest: 120, inc: 2.5, kind: 'pull', setup: '턱걸이 바를 어깨너비 언더그립(손바닥이 몸 쪽)으로 잡고 매달립니다.', form: '어깨를 끌어내린 뒤 가슴을 바 쪽으로 당겨 턱이 바 위로 올라가게 하고 천천히 내려옵니다.', mis: '몸을 흔들어 반동 · 반만 내려옴 · 어깨 으쓱', alts: ['pull-up', 'negative-pull-up'] }),
+  X('negative-pull-up', '네거티브 풀업', 'Negative Pull-up', { p: ['등'], s: ['이두'], eq: '맨몸', mode: 'bodyweight', n: 3, r: [3, 6], rest: 120, inc: 2.5, kind: 'pull', setup: '의자나 점프로 턱이 바 위에 있는 맨 위 자세에서 시작합니다. 반복은 내려오는 횟수입니다.', form: '3~5초 동안 천천히 팔이 다 펴질 때까지 내려옵니다. 다시 의자로 올라가 반복합니다.', mis: '한 번에 툭 떨어짐 · 맨 아래에서 어깨 힘이 풀림', alts: ['pull-up', 'chin-up'] }),
+  X('dead-hang', '데드 행', 'Dead Hang', { p: ['전완'], s: ['등'], eq: '맨몸', mode: 'time', n: 2, r: [20, 45], rest: 60, inc: 5, kind: 'hold', setup: '턱걸이 바를 어깨너비 오버그립으로 잡습니다.', form: '발을 바닥에서 떼고 팔을 편 채 매달려 버팁니다. 어깨는 귀 쪽으로 말려 올라가지 않게 살짝 끌어내립니다.', mis: '몸을 흔듦 · 손을 자주 고쳐 잡음 · 숨을 참음', alts: ['negative-pull-up'] }),
+  X('db-floor-press', '덤벨 플로어 프레스', 'Dumbbell Floor Press', { p: ['가슴'], s: ['삼두', '어깨'], eq: '덤벨', mode: 'perHand', n: 3, r: [8, 12], rest: 90, inc: 2, setup: '바닥에 누워 무릎을 세우고 덤벨을 가슴 옆에 듭니다. 벤치 없이 하는 프레스입니다.', form: '팔꿈치를 몸통에서 45° 안팎으로 두고 위로 밀어 올린 뒤, 위팔이 바닥에 살짝 닿을 때까지 천천히 내립니다.', mis: '팔꿈치를 바닥에 튕김 · 팔꿈치를 90°로 벌림 · 엉덩이가 들림', alts: ['knee-push-up', 'push-up'] }),
+  X('db-romanian-deadlift', '덤벨 루마니안 데드리프트', 'Dumbbell Romanian Deadlift', { p: ['햄스트링', '둔근'], s: ['등'], eq: '덤벨', mode: 'perHand', n: 3, r: [8, 12], rest: 90, inc: 2, kind: 'legs', setup: '덤벨을 양손에 들고 허벅지 앞에 둔 채 엉덩이너비로 섭니다. 무릎은 살짝 굽힙니다.', form: '등을 곧게 유지한 채 엉덩이를 뒤로 빼며 덤벨을 다리를 따라 정강이 중간까지 내렸다가, 엉덩이를 앞으로 밀어 일어섭니다.', mis: '등이 둥글게 말림 · 무릎을 너무 굽혀 스쿼트가 됨 · 덤벨이 몸에서 멀어짐', alts: ['glute-bridge'] }),
+  X('db-bent-over-row', '덤벨 벤트오버 로우', 'Dumbbell Bent-Over Row', { p: ['등'], s: ['이두', '후면삼각근'], eq: '덤벨', mode: 'perHand', n: 3, r: [8, 12], rest: 90, inc: 2, kind: 'pull', setup: '덤벨을 양손에 들고 무릎을 살짝 굽힌 채 상체를 45° 안팎으로 숙입니다. 벤치 없이 서서 합니다.', form: '팔꿈치를 엉덩이 쪽으로 당겨 덤벨을 옆구리까지 올리고 견갑을 모은 뒤 천천히 내립니다.', mis: '상체를 일으키며 반동 · 허리가 말림 · 어깨 으쓱', alts: ['negative-pull-up'] }),
+  X('db-reverse-fly', '덤벨 리버스 플라이', 'Dumbbell Reverse Fly', { p: ['후면삼각근'], s: ['등'], eq: '덤벨', mode: 'perHand', n: 3, r: [12, 15], rest: 60, inc: 1, kind: 'iso', rir: 1, setup: '가벼운 덤벨을 들고 무릎을 살짝 굽혀 상체를 거의 바닥과 평행하게 숙입니다. 손바닥이 서로 마주 봅니다.', form: '팔꿈치를 살짝 굽힌 채 양팔을 옆으로 크게 벌려 어깨 높이까지 올리고 천천히 내립니다.', mis: '견갑을 너무 모아 등 운동이 됨 · 상체를 일으키며 반동 · 너무 무거운 무게', alts: ['db-bent-over-row'] }),
+  X('reformer-footwork', '리포머 풋워크', 'Reformer Footwork', { p: ['대퇴사두'], s: ['종아리', '둔근'], eq: '리포머', mode: 'spring', n: 3, r: [10, 15], rest: 45, inc: 1, rule: 'manual', kind: 'legs', setup: '캐리지에 누워 어깨를 어깨 받침에 대고 발을 풋바에 올립니다. 스프링 개수를 무게 칸에 적습니다.', form: '골반을 중립으로 둔 채 다리를 끝까지 밀어 펴고, 캐리지가 부딪히지 않게 천천히 돌아옵니다.', mis: '무릎을 끝까지 잠금 · 캐리지가 쾅 돌아옴 · 허리가 뜸', alts: ['bw-squat'] }),
+  X('reformer-bridge', '리포머 브리지', 'Reformer Bridge', { p: ['둔근'], s: ['햄스트링'], eq: '리포머', mode: 'spring', n: 3, r: [10, 12], rest: 45, inc: 1, rule: 'manual', kind: 'legs', setup: '캐리지에 누워 발을 풋바에 올리고 무릎을 세웁니다. 스프링 개수를 무게 칸에 적습니다.', form: '엉덩이를 들어 어깨~무릎이 일직선이 되게 하고, 그 자세로 캐리지를 밀었다 당깁니다.', mis: '허리를 꺾어 올림 · 골반이 처짐', alts: ['glute-bridge'] }),
+  X('reformer-row', '리포머 로우', 'Reformer Row', { p: ['등'], s: ['후면삼각근', '이두'], eq: '리포머', mode: 'spring', n: 3, r: [10, 12], rest: 45, inc: 1, rule: 'manual', kind: 'pull', setup: '박스 위에 풋바를 마주 보고 앉아 스트랩을 잡습니다. 스프링 개수를 무게 칸에 적습니다.', form: '허리를 세운 채 팔꿈치를 뒤로 당겨 견갑을 모으고 천천히 돌아옵니다.', mis: '상체를 뒤로 젖혀 당김 · 어깨 으쓱', alts: ['db-bent-over-row'] }),
+  X('reformer-knee-stretch', '리포머 니 스트레치', 'Reformer Knee Stretch', { p: ['복근'], s: ['어깨'], eq: '리포머', mode: 'spring', n: 3, r: [10, 12], rest: 45, inc: 1, rule: 'manual', kind: 'iso', setup: '캐리지에 무릎을 꿇고 손으로 풋바를 잡습니다. 발은 어깨 받침에 댑니다. 스프링 개수를 무게 칸에 적습니다.', form: '등을 둥글게 말고 배에 힘을 준 채 무릎으로 캐리지를 뒤로 밀었다 당깁니다. 상체는 움직이지 않습니다.', mis: '허리가 처짐 · 상체가 함께 움직임 · 반동', alts: ['plank'] }),
 ];
+/** H5 next steps: built-in source → harder exercise. Kept here, never stored on an exercise (Codex H5-12). */
+export const PROGRESSION = { 'knee-push-up': 'push-up', 'negative-pull-up': 'pull-up', 'glute-bridge': 'single-leg-glute-bridge' };
 
 const item = (exerciseId, sets, repMin, repMax, rest, rir = 2) => ({ exerciseId, sets, repMin, repMax, rest, rir });
 export const DEFAULT_ROUTINES = [
@@ -175,6 +199,20 @@ export const DEFAULT_ROUTINES = [
 export const ADDON_ROUTINES = ['r-abs'];
 DEFAULT_ROUTINES.push({ id: 'r-abs', name: 'Abs', desc: '복근 · 추가 세션', addon: true, items: [
   item('cable-crunch', 3, 12, 15, 60), item('hanging-leg-raise', 3, 10, 15, 60), item('ab-wheel-rollout', 3, 8, 12, 60), item('reverse-crunch', 2, 12, 15, 45)] });
+// H5 home routines (place: 'home'); timed items hold their seconds in repMin / repMax
+DEFAULT_ROUTINES.push(
+  { id: 'r-home-a', name: 'Home Full Body A', desc: '맨몸 · 턱걸이 바', place: 'home', items: [
+    item('bw-squat', 3, 15, 25, 60), item('knee-push-up', 3, 10, 20, 60), item('negative-pull-up', 3, 3, 6, 120), item('glute-bridge', 3, 15, 20, 60), item('plank', 3, 30, 60, 60)] },
+  { id: 'r-home-b', name: 'Home Full Body B', desc: '맨몸 · 턱걸이 바', place: 'home', items: [
+    item('reverse-lunge', 3, 10, 15, 60), item('pike-push-up', 3, 6, 12, 75), item('chin-up', 3, 5, 10, 120), item('single-leg-glute-bridge', 3, 10, 15, 60), item('side-plank', 2, 20, 40, 45), item('dead-hang', 2, 20, 45, 60)] },
+  { id: 'r-home-db', name: 'Home Dumbbells', desc: '전신 · 덤벨', place: 'home', items: [
+    item('goblet-squat', 3, 10, 12, 90), item('db-floor-press', 3, 8, 12, 90), item('db-bent-over-row', 3, 8, 12, 90), item('db-romanian-deadlift', 3, 8, 12, 90), item('db-reverse-fly', 2, 12, 15, 60, 1), item('hollow-hold', 2, 20, 40, 45)] },
+  { id: 'r-home-reformer', name: 'Reformer Full Body', desc: '리포머 · 필라테스', place: 'home', items: [
+    item('reformer-footwork', 3, 10, 15, 45), item('reformer-bridge', 3, 10, 12, 45), item('reformer-row', 3, 10, 12, 45), item('reformer-knee-stretch', 3, 10, 12, 45), item('plank', 2, 30, 60, 60)] },
+);
+export const HOME_ROUTINES = ['r-home-a', 'r-home-b', 'r-home-db', 'r-home-reformer'];
+export const NEW_V31 = ['bw-squat', 'reverse-lunge', 'glute-bridge', 'single-leg-glute-bridge', 'knee-push-up', 'pike-push-up', 'plank', 'side-plank', 'hollow-hold', 'chin-up', 'negative-pull-up', 'dead-hang',
+  'db-floor-press', 'db-romanian-deadlift', 'db-bent-over-row', 'db-reverse-fly', 'reformer-footwork', 'reformer-bridge', 'reformer-row', 'reformer-knee-stretch'];
 
 export const MUSCLES = ['가슴', '등', '어깨', '후면삼각근', '이두', '삼두', '전완', '대퇴사두', '햄스트링', '둔근', '종아리', '복근'];
-export const EQUIPMENT = ['덤벨', '바벨', '머신', '케이블', '맨몸', '기타'];
+export const EQUIPMENT = ['덤벨', '바벨', '머신', '케이블', '맨몸', '리포머', '기타'];

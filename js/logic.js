@@ -1,11 +1,22 @@
 // Pure logic: no DOM, no storage. Unit-tested in tests/logic.test.mjs
-import { MUSCLES } from './data.js';
+import { MUSCLES, PROGRESSION } from './data.js';
 export const MODES = {
   perHand: '덤벨 개당',
   total: '바벨 총중량',
   machine: '머신 표시 중량',
   bodyweight: '맨몸 (+추가 중량)',
+  time: '시간 (초)', // H5: seconds live in the set's reps field
+  spring: '스프링 개수', // H5: reformer springs live in the set's weight field
 };
+/** An own MODES key: a one-item array like ['time'] coerces to a key but is not a mode (Codex H5-07). */
+export const isMode = (m) => typeof m === 'string' && Object.hasOwn(MODES, m);
+/** Modes with no kg load: no volume, no estimated 1RM, no kg labels (H5). */
+export const noLoad = (m) => m === 'time' || m === 'spring';
+export const TIME_MAX = 600, SPRING_MAX = 20;
+/** A whole number in lo..hi. */
+export const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(v)));
+/** Default targets when an exercise's unit changes between seconds and reps (Codex H5-R2-05). */
+export const unitDefaults = (mode) => (mode === 'time' ? { repMin: 30, repMax: 60 } : { repMin: 8, repMax: 12 });
 
 /** Step along an owned-weights ladder (sorted ascending). cur may be null/not on the ladder. dir = +1 | -1. */
 export function ladderStep(list, cur, dir) {
@@ -145,6 +156,7 @@ export function weekStart(t) {
 export const e1rm = (w, r) => (w > 0 && r >= 1 && r <= 12 ? +(w * (1 + r / 30)).toFixed(2) : 0);
 
 export function setVolume(set, mode, bodyweight = 0) {
+  if (noLoad(mode)) return 0;
   const w = +set.weight || 0, r = +set.reps || 0;
   if (mode === 'perHand') return w * 2 * r;
   if (mode === 'bodyweight') return (bodyweight + w) * r;
@@ -154,7 +166,7 @@ export function setVolume(set, mode, bodyweight = 0) {
 // drop sets also count toward volume and set totals; warm-ups count for nothing.
 export const isMain = (s) => s?.type === 'work' || s?.type === 'failure';
 export const isCounted = (s) => isMain(s) || s?.type === 'drop';
-export const isPRSet = (s) => !!s?.pr && isMain(s);
+export const isPRSet = (s) => !!s?.pr && !!s.done && isMain(s); // an undone set is never a PR (Codex H5-CR-05)
 export const doneWork = (ex) => (ex.sets || []).filter((s) => s.done && isMain(s) && s.reps > 0);
 export const doneCounted = (ex) => (ex.sets || []).filter((s) => s.done && isCounted(s) && s.reps > 0);
 
@@ -192,58 +204,81 @@ export const history = (sessions, exerciseId, mode, excludeId) => historyWithSes
  * hist: history() result. target: {repMin, repMax, rir, inc}
  */
 export const RULES = { strict: '엄격 (모든 세트 상한)', average: '평균 (첫 세트 상한 + 평균)', manual: '수동 (제안 안 함)' };
+/** The progression rule of an exercise or snapshot: a known rule as stored, else by mode (springs: manual; Codex H5-R2-11). */
+export const ruleOf = (x) => (typeof x?.rule === 'string' && Object.hasOwn(RULES, x.rule) ? x.rule : x?.mode === 'spring' ? 'manual' : 'strict');
+/** Load label for messages: "22.5kg" or "스프링 3개". */
+const loadKo = (mode, n) => (mode === 'spring' ? `스프링 ${fmtNum(n)}개` : `${fmtNum(n)}kg`);
 export function suggest(hist, target, rule = 'strict') {
   if (!hist.length) return null;
-  if (rule === 'manual') return { type: 'manual', why: 'manual', delta: 0, msg: '수동 모드: 이 운동은 증량 제안을 하지 않습니다.' };
+  const mode = target.mode;
+  if (rule === 'manual') return { type: 'manual', why: 'manual', delta: 0, mode, msg: '수동 모드: 이 운동은 증량 제안을 하지 않습니다.' };
   const last = hist[0], ws = doneWork(last);
-  const top = Math.max(...ws.map((s) => s.weight));
   const minRir = Math.max(0, (target.rir ?? 2) - 1);
   const allTop = rule === 'average'
     ? ws[0].reps >= target.repMax && ws.reduce((a, x) => a + x.reps, 0) / ws.length >= target.repMax - 1
     : ws.every((s) => s.reps >= target.repMax);
   const rirOk = ws.every((s) => s.type === 'failure' || s.rir == null || s.rir >= minRir); // failure = RIR 0 on purpose
   const form = !last.formBreak;
-  const up = target.ladder ? ladderStep(target.ladder, top, 1) : null;
-  const down = target.ladder ? ladderStep(target.ladder, top, -1) : null;
+  const below = (h) => doneWork(h).some((s) => s.reps < target.repMin);
+  if (mode === 'time') { // H5: no weight numbers and no "apply"; the next workout already starts from these seconds
+    const base = { delta: 0, to: null, from: null, mode, repMin: target.repMin, repMax: target.repMax };
+    if (allTop && rirOk && form) {
+      if (target.repMax >= TIME_MAX || ws.every((s) => s.reps >= TIME_MAX)) // nothing longer can be recorded (Codex H5-R2-03, H5-R3-06)
+        return { ...base, type: 'hold', why: 'tMax', msg: '유지 · 기록할 수 있는 가장 긴 시간이에요' };
+      return { ...base, type: 'increase', why: rule === 'average' ? 'tAvg' : 'tAll',
+        msg: `${rule === 'average' ? '첫 세트 ' + target.repMax + '초 · 평균 양호' : '모든 세트 ' + target.repMax + '초 달성'} → 다음엔 조금 더 길게 버텨 보세요` };
+    }
+    if (allTop) return { ...base, type: 'hold', why: !form ? 'tForm' : 'tRir', msg: `상한 도달했지만 ${!form ? '자세가 흔들렸어요' : 'RIR이 낮았어요'} → 이 시간 유지` };
+    if (below(last)) return { ...base, type: 'hold', why: 'tBelow', msg: `${target.repMin}초 미달 → 이 시간을 채워 보세요` };
+    return { ...base, type: 'hold', why: 'tAim', msg: `모든 세트 ${target.repMax}초 도전` };
+  }
+  const spring = mode === 'spring', inc = spring ? 1 : target.inc;
+  const top = Math.max(...ws.map((s) => s.weight));
+  const up = target.ladder && !spring ? ladderStep(target.ladder, top, 1) : null;
+  const down = target.ladder && !spring ? ladderStep(target.ladder, top, -1) : null;
   if (allTop && rirOk && form) {
-    const to = up ?? round025(top + target.inc), delta = round025(to - top);
-    return { type: 'increase', why: rule === 'average' ? 'avg' : 'all', delta, to, from: top,
-      msg: `${rule === 'average' ? '첫 세트 ' + target.repMax + '회 · 평균 양호' : '모든 세트 ' + target.repMax + '회 달성'} · RIR 양호 → ${fmtNum(to)}kg로 증가 제안` };
+    if (spring && top >= SPRING_MAX) return { type: 'hold', why: 'sMax', delta: 0, to: top, from: top, mode, msg: '유지 · 가장 많은 개수예요' }; // Codex H5-R2-03
+    const to = up ?? round025(top + inc), delta = round025(to - top);
+    return { type: 'increase', why: rule === 'average' ? 'avg' : 'all', delta, to, from: top, mode,
+      msg: `${rule === 'average' ? '첫 세트 ' + target.repMax + '회 · 평균 양호' : '모든 세트 ' + target.repMax + '회 달성'} · RIR 양호 → ${loadKo(mode, to)}로 증가 제안` };
   }
   if (allTop && (!rirOk || !form)) {
-    return { type: 'hold', why: !form ? 'form' : 'rir', delta: 0, to: top, from: top,
-      msg: `상한 도달했지만 ${!form ? '자세가 흔들렸어요' : 'RIR이 낮았어요'} → ${fmtNum(top)}kg 유지` };
+    return { type: 'hold', why: !form ? 'form' : 'rir', delta: 0, to: top, from: top, mode,
+      msg: `상한 도달했지만 ${!form ? '자세가 흔들렸어요' : 'RIR이 낮았어요'} → ${loadKo(mode, top)} 유지` };
   }
-  const below = (h) => doneWork(h).some((s) => s.reps < target.repMin);
-  if (below(last) && hist[1] && below(hist[1]) && Math.max(...doneWork(hist[1]).map((s) => s.weight)) >= top) {
-    const to = down ?? Math.max(0, round025(top - target.inc));
-    return { type: 'reduce', why: 'reduce', delta: round025(to - top), to, from: top,
-      msg: `2회 연속 ${target.repMin}회 미달 → ${fmtNum(to)}kg로 조정 제안` };
+  // springs never go under 1: at 1 a second miss is a hold, not a reduction (Codex H5-09)
+  if (below(last) && hist[1] && below(hist[1]) && Math.max(...doneWork(hist[1]).map((s) => s.weight)) >= top && !(spring && top <= 1)) {
+    const to = down ?? Math.max(spring ? 1 : 0, round025(top - inc));
+    return { type: 'reduce', why: 'reduce', delta: round025(to - top), to, from: top, mode,
+      msg: `2회 연속 ${target.repMin}회 미달 → ${loadKo(mode, to)}로 조정 제안` };
   }
   if (below(last)) {
-    return { type: 'hold', why: 'below', delta: 0, to: top, from: top, msg: `${target.repMin}회 미달 → ${fmtNum(top)}kg 유지하고 반복수 채우기` };
+    return { type: 'hold', why: 'below', delta: 0, to: top, from: top, mode, msg: `${target.repMin}회 미달 → ${loadKo(mode, top)} 유지하고 반복수 채우기` };
   }
-  return { type: 'hold', why: 'aim', delta: 0, to: top, from: top, msg: `${fmtNum(top)}kg 유지 · 모든 세트 ${target.repMax}회 도전` };
+  return { type: 'hold', why: 'aim', delta: 0, to: top, from: top, mode, msg: `${loadKo(mode, top)} 유지 · 모든 세트 ${target.repMax}회 도전` };
 }
 
 // Trim a routine to fit a time budget. items: [{sets, rest}]. Returns new items (copies) + info.
-export function estimateSec(items, workSec = 40) {
-  return items.reduce((a, it) => a + it.sets * (workSec + it.rest), 0);
+// modeOf(exerciseId) → mode: a timed item works for its target seconds (repMax) instead of workSec (Codex H5-17)
+export function estimateSec(items, workSec = 40, modeOf = null) {
+  return items.reduce((a, it) => a + it.sets * ((modeOf?.(it.exerciseId) === 'time' && it.repMax > 0 ? it.repMax : workSec) + it.rest), 0);
 }
-export function fitToTime(items, minutes, workSec = 40) {
+/** estSec: the estimate after trimming, which can still be over the limit when even the smallest plan doesn't fit (Codex H5-R2-13). */
+export function fitToTime(items, minutes, workSec = 40, modeOf = null) {
   const out = items.map((i) => ({ ...i }));
-  if (!minutes) return { items: out, removedSets: 0, dropped: [] };
+  if (!minutes) return { items: out, removedSets: 0, dropped: [], estSec: estimateSec(out, workSec, modeOf), over: false };
   const budget = minutes * 60;
   let removedSets = 0;
   const dropped = [];
-  while (estimateSec(out, workSec) > budget && out.length) {
+  while (estimateSec(out, workSec, modeOf) > budget && out.length) {
     let idx = -1;
     for (let i = out.length - 1; i >= 0; i--) if (out[i].sets > 2) { idx = i; break; }
     if (idx >= 0) { out[idx].sets--; removedSets++; continue; }
     if (out.length === 1) break;
     dropped.push(out.pop());
   }
-  return { items: out, removedSets, dropped };
+  const estSec = estimateSec(out, workSec, modeOf);
+  return { items: out, removedSets, dropped, estSec, over: estSec > budget };
 }
 
 // Barbell plate calculator. plates in kg. Worked in whole grams divided by the plates' common step (250 g for the usual
@@ -300,12 +335,13 @@ export function weeklyMuscleSets(sessions) {
 }
 
 // Per-session series for one exercise: [{t, maxW, e1rm, volume, bestReps, topSet}]
-export function exerciseSeries(sessions, exerciseId, bodyweight = 0) {
+export function exerciseSeries(sessions, exerciseId, bodyweight = 0, mode) {
   const pts = [];
   for (const s of [...sessions].sort((a, b) => a.startedAt - b.startedAt)) {
     // every entry of this exercise in the session (it can be added twice): main sets decide the point and its peaks,
     // counted sets (main + drop) its volume and total reps. A session with only drop sets has no point here.
-    const exs = s.exercises.filter((e) => e.exerciseId === exerciseId && !e.skipped);
+    // with a mode: only entries logged in that mode, so reps and seconds never share a chart (Codex H5-03); without: all, as before
+    const exs = s.exercises.filter((e) => e.exerciseId === exerciseId && !e.skipped && (mode == null || e.snap.mode === mode));
     const ws = exs.flatMap(doneWork);
     if (!ws.length) continue;
     const cs = exs.flatMap((e) => doneCounted(e).map((x) => [x, e.snap.mode]));
@@ -313,7 +349,7 @@ export function exerciseSeries(sessions, exerciseId, bodyweight = 0) {
     pts.push({
       t: s.startedAt,
       maxW: Math.max(...ws.map((x) => x.weight || 0)),
-      e1rm: Math.max(0, ...ws.map((x) => e1rm(x.weight, x.reps))),
+      e1rm: Math.max(0, ...exs.flatMap((e) => (noLoad(e.snap.mode) ? [] : doneWork(e).map((x) => e1rm(x.weight, x.reps))))),
       volume: cs.reduce((a, [x, mode]) => a + setVolume(x, mode, bw), 0),
       reps: Math.max(...ws.map((x) => x.reps)),
       totalReps: cs.reduce((a, [x]) => a + x.reps, 0),
@@ -324,17 +360,17 @@ export function exerciseSeries(sessions, exerciseId, bodyweight = 0) {
 
 // Best records among finished sessions (excluding one session id) for PR detection.
 export function bestBefore(sessions, exerciseId, mode, excludeId) {
-  let any = false, maxW = 0, best1 = 0;
+  let any = false, maxW = 0, best1 = 0, bestReps = 0;
   // every entry of the exercise (same mode) in each past session, not only the first: a heavier set in a second
   // entry is still the record to beat (Codex H2-R10)
   for (const s of sessions) {
     if (s.status !== 'done' || s.id === excludeId) continue;
     for (const h of s.exercises) {
       if (h.exerciseId !== exerciseId || h.skipped || h.snap.mode !== mode) continue;
-      for (const x of doneWork(h)) { any = true; maxW = Math.max(maxW, x.weight || 0); best1 = Math.max(best1, e1rm(x.weight, x.reps)); }
+      for (const x of doneWork(h)) { any = true; maxW = Math.max(maxW, x.weight || 0); best1 = Math.max(best1, e1rm(x.weight, x.reps)); bestReps = Math.max(bestReps, x.reps); }
     }
   }
-  return { any, maxW, best1 };
+  return { any, maxW, best1, bestReps };
 }
 
 const csvCell = (v) => {
@@ -343,14 +379,16 @@ const csvCell = (v) => {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
 export function toCSV(sessions, bodyweight = 0) {
-  const head = ['date', 'start', 'routine', 'exercise', 'exercise_ko', 'weight_mode', 'set', 'type', 'weight_kg', 'reps', 'rir', 'completed', 'volume_kg', 'est_1rm', 'pr', 'exercise_note', 'session_note', 'condition', 'fatigue', 'satisfaction', 'bodyweight_kg'];
+  const head = ['date', 'start', 'routine', 'exercise', 'exercise_ko', 'weight_mode', 'set', 'type', 'weight_kg', 'reps', 'rir', 'completed', 'volume_kg', 'est_1rm', 'pr', 'exercise_note', 'session_note', 'condition', 'fatigue', 'satisfaction', 'bodyweight_kg', 'duration_sec', 'resistance'];
   const rows = [head];
   for (const s of [...sessions].sort((a, b) => a.startedAt - b.startedAt)) {
     if (s.status !== 'done') continue;
     const bw = bwFor(bodyweight, s.startedAt);
     for (const ex of s.exercises) {
+      const m = ex.snap.mode, nl = noLoad(m); // H5: seconds and springs get their own columns; weight_kg / reps / est_1rm keep their meaning
       ex.sets.forEach((st, i) => {
-        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, ex.snap.mode, i + 1, st.type, st.weight ?? '', st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && !ex.skipped && isCounted(st) ? +setVolume(st, ex.snap.mode, bw).toFixed(2) : '', st.done ? e1rm(st.weight, st.reps) || '' : '', isPRSet(st) ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '', bw || '']);
+        rows.push([ymd(s.startedAt), new Date(s.startedAt).toTimeString().slice(0, 5), s.routineName, ex.snap.name, ex.snap.ko, m, i + 1, st.type, nl ? '' : st.weight ?? '', m === 'time' ? '' : st.reps ?? '', st.rir ?? '', st.done ? 1 : 0, st.done && !ex.skipped && isCounted(st) ? +setVolume(st, m, bw).toFixed(2) : '', st.done && !nl ? e1rm(st.weight, st.reps) || '' : '', isPRSet(st) ? 1 : '', ex.note || '', s.post?.note || '', s.pre?.condition ?? '', s.pre?.fatigue ?? '', s.post?.satisfaction ?? '', bw || '',
+          m === 'time' ? st.reps ?? '' : '', m === 'spring' ? st.weight ?? '' : '']);
       });
     }
   }
@@ -362,6 +400,13 @@ export const SCHEMA = 1;
 const SET_TYPES = ['work', 'warmup', 'drop', 'failure'];
 // rir: missing (old backups) / null / 0..10. pr only on main sets. A failure set is RIR 0 (or not yet filled in).
 const badRir = (r) => r != null && !(Number.isFinite(r) && r >= 0 && r <= 10);
+// H5: a completed hold is 1..600 whole seconds, a completed spring set 1..20 whole springs; time targets are 1..600, min <= max
+const wholeIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const badMeasure = (mode, x) => (mode === 'time' ? !wholeIn(x.reps, 1, TIME_MAX) : mode === 'spring' ? !wholeIn(x.weight, 1, SPRING_MAX) : false);
+const badTimeTargets = (o, required) => {
+  const ok = (v) => (!required && v == null) || wholeIn(v, 1, TIME_MAX);
+  return !ok(o.repMin) || !ok(o.repMax) || (o.repMin != null && o.repMax != null && o.repMin > o.repMax);
+};
 const badSet = (x) => !x || !SET_TYPES.includes(x.type) || (x.weight != null && !Number.isFinite(x.weight)) || (x.reps != null && !Number.isFinite(x.reps))
   || badRir(x.rir) || (x.pr && !isMain(x)) || (x.type === 'failure' && x.rir != null && x.rir !== 0);
 
@@ -402,13 +447,19 @@ export function validateBackup(o) {
   if (!Array.isArray(d.sessions)) return '운동 기록 데이터가 손상되었습니다.';
   const isArr = Array.isArray, str = (v) => typeof v === 'string', optNum = (v) => v == null || Number.isFinite(v);
   for (const [id, e] of Object.entries(d.exercises)) {
-    if (!e || !str(e.name) || !str(e.ko) || !MODES[e.mode] || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)
+    if (!e || !str(e.name) || !str(e.ko) || !isMode(e.mode) || ![e.sets, e.repMin, e.repMax, e.rest, e.inc].every(Number.isFinite) || badRir(e.rir)
       || ('alts' in e && (!isArr(e.alts) || !e.alts.every(str)))) return '운동 라이브러리 중 손상된 항목이 있습니다.';
   }
   for (const r of Object.values(d.routines)) {
     if (!r || !str(r.name) || !isArr(r.items) || r.items.some((i) => !i || !str(i.exerciseId) || ![i.sets, i.repMin, i.repMax, i.rest].every(Number.isFinite) || badRir(i.rir))) return '루틴 데이터 중 손상된 항목이 있습니다.';
   }
   if (d.routineOrder != null && !isArr(d.routineOrder)) return '루틴 순서 데이터가 손상되었습니다.';
+  // H5: seconds and springs are new in pp-v31, so no genuine older backup holds odd ones: refuse the file instead of
+  // repairing it (Codex H5-CR-03, H5-CR-04). Data already stored on this device is still repaired on load (repairH5).
+  const libHas = (id) => str(id) && Object.hasOwn(d.exercises, id);
+  for (const e of Object.values(d.exercises)) if (e.mode === 'time' && badTimeTargets(e, true)) return '운동 라이브러리 중 손상된 항목이 있습니다.';
+  for (const r of Object.values(d.routines)) if (r.items.some((i) => libHas(i.exerciseId) && d.exercises[i.exerciseId].mode === 'time' && badTimeTargets(i, true))) return '루틴 데이터 중 손상된 항목이 있습니다.';
+  if (d.activeId != null && !str(d.activeId)) return '운동 기록 중 손상된 항목이 있습니다.'; // Codex H5-CR-01
   // settings shown in Settings must be the right type, so a backup can't inject markup there (Codex H3-R01).
   // settings.bodyweight is not checked: it is only a mirror, rebuilt from bodyLog (an odd legacy value is simply not moved)
   const st = d.settings;
@@ -416,10 +467,13 @@ export function validateBackup(o) {
     || ['plates', 'dumbbells'].some((k) => k in st && (!isArr(st[k]) || !st[k].every(Number.isFinite))))) return '설정 데이터가 손상되었습니다.';
   if ('bodyLog' in d && (!isArr(d.bodyLog) || d.bodyLog.some((e) => !e || !isDayKey(e.date) || !validKg(e.kg)))) return '체중 기록이 손상되었습니다.';
   for (const s of d.sessions) {
-    if (!s || !str(s.id) || !Number.isFinite(s.startedAt) || !isArr(s.exercises) || !['done', 'active'].includes(s.status)) return '운동 기록 중 손상된 항목이 있습니다.';
+    if (!s || !str(s.id) || !Number.isFinite(s.startedAt) || !isArr(s.exercises) || !['done', 'active'].includes(s.status)
+      || (s.routineId != null && !str(s.routineId))) return '운동 기록 중 손상된 항목이 있습니다.'; // a routine id is looked up by key (Codex H5-CR-01)
     for (const e of s.exercises) {
-      if (!e || !e.snap || !str(e.snap.name) || !MODES[e.snap.mode] || !isArr(e.sets) || badRir(e.snap.rir) || ['rest', 'repMin', 'repMax', 'inc'].some((k) => e.snap[k] != null && !Number.isFinite(e.snap[k]))) return '운동 기록 중 손상된 항목이 있습니다.';
+      if (!e || !e.snap || !str(e.snap.name) || !isMode(e.snap.mode) || !isArr(e.sets) || badRir(e.snap.rir) || ['rest', 'repMin', 'repMax', 'inc'].some((k) => e.snap[k] != null && !Number.isFinite(e.snap[k]))) return '운동 기록 중 손상된 항목이 있습니다.';
       if (e.sets.some(badSet)) return '세트 기록 중 손상된 항목이 있습니다.';
+      if (e.snap.mode === 'time' && badTimeTargets(e.snap, false)) return '운동 기록 중 손상된 항목이 있습니다.';
+      if (e.sets.some((x) => x.done && badMeasure(e.snap.mode, x))) return '세트 기록 중 손상된 항목이 있습니다.';
     }
     if (s.pain != null && (!isArr(s.pain) || s.pain.some((p) => !p || !str(p.part) || !optNum(p.level) || (p.note != null && !str(p.note))))) return '통증 기록이 손상되었습니다.';
     // pre/post/timeLimit are shown in the history detail: numbers only (or absent), so a backup can't inject markup
@@ -579,4 +633,60 @@ export function recoveryWarning(rec, muscles) {
 export function localDayDiff(t, now = Date.now()) {
   const a = new Date(t), b = new Date(now);
   return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+}
+
+// ---------- H5: home workouts ----------
+const posInt = (v) => Number.isSafeInteger(v) && v > 0;
+/** Next-step exercise id for the card, or null (spec "다음 단계 카드"): a built-in source exercise in PROGRESSION whose target
+ *  is in the library, a bodyweight / timed entry, an increase suggestion, and a last record that finished its whole
+ *  prescription (ex.planned, saved by closeOut; missing or malformed → no card; Codex H5-13, H5-R2-10). */
+export function progressionTarget(exerciseId, lib, library, mode, sug, lastEx, map = PROGRESSION) {
+  const to = Object.hasOwn(map, exerciseId) ? map[exerciseId] : null;
+  if (!to || !lib || lib.custom || !library || !Object.hasOwn(library, to)) return null;
+  if (mode !== 'bodyweight' && mode !== 'time') return null;
+  if (sug?.type !== 'increase' || !lastEx || !posInt(lastEx.planned)) return null;
+  return doneWork(lastEx).length >= lastEx.planned ? to : null;
+}
+/** Repair H5 values in loaded / restored data without rejecting it (Codex H5-07, H5-R2-04, H5-R2-10, H5-R3-07, H5-R3-08).
+ *  Every check looks at the type first, so one odd value never throws. Mutates d; returns true if anything changed. */
+export function repairH5(d) {
+  let ch = false;
+  const set = (o, k, v) => { if (o[k] !== v) { o[k] = v; ch = true; } };
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  const timeTargets = (o) => { // 1..600 whole seconds, min <= max; a missing or non-number bound takes the default (Codex H5-CR-03)
+    if (!o || typeof o !== 'object') return;
+    const def = unitDefaults('time');
+    const a = clampInt(num(o.repMin) ? o.repMin : def.repMin, 1, TIME_MAX), b = clampInt(num(o.repMax) ? o.repMax : def.repMax, 1, TIME_MAX);
+    set(o, 'repMin', Math.min(a, b)); set(o, 'repMax', Math.max(a, b));
+  };
+  if (d.settings && typeof d.settings === 'object' && d.settings.place !== 'gym' && d.settings.place !== 'home') set(d.settings, 'place', 'gym');
+  const lib = d.exercises && typeof d.exercises === 'object' ? d.exercises : {};
+  const timed = (id) => typeof id === 'string' && Object.hasOwn(lib, id) && lib[id]?.mode === 'time';
+  for (const e of Object.values(lib)) if (e?.mode === 'time') timeTargets(e);
+  for (const r of Object.values(d.routines && typeof d.routines === 'object' ? d.routines : {}))
+    for (const it of Array.isArray(r?.items) ? r.items : []) if (it && timed(it.exerciseId)) timeTargets(it);
+  for (const s of Array.isArray(d.sessions) ? d.sessions : []) {
+    for (const ex of Array.isArray(s?.exercises) ? s.exercises : []) {
+      if (!ex || typeof ex !== 'object') continue;
+      if ('planned' in ex && !posInt(ex.planned)) { delete ex.planned; ch = true; }
+      const m = ex.snap?.mode;
+      if (m === 'time') timeTargets(ex.snap);
+      if (m !== 'time' && m !== 'spring') continue;
+      const k = m === 'time' ? 'reps' : 'weight', max = m === 'time' ? TIME_MAX : SPRING_MAX;
+      for (const st of Array.isArray(ex.sets) ? ex.sets : []) {
+        if (!st || typeof st !== 'object') continue;
+        if (m === 'time') set(st, 'weight', 0);
+        if (m === 'spring' && 'pr' in st) { delete st.pr; ch = true; }
+        if (!st.done) continue;
+        const v = st[k];
+        if (num(v) && v > 0) set(st, k, clampInt(v, 1, max));
+        else { // never invent a second or a spring from null, 0 or less (Codex H5-R3-08, H5-CR-03); the set drops its PR and time too (H5-CR-05)
+          set(st, 'done', false); set(st, k, null);
+          if ('pr' in st) { delete st.pr; ch = true; }
+          if ('doneAt' in st) { delete st.doneAt; ch = true; }
+        }
+      }
+    }
+  }
+  return ch;
 }

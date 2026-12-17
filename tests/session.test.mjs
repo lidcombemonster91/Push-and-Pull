@@ -223,3 +223,41 @@ test('H2 setType: a PR mark is dropped when an undone set stops being a main set
   R.setType(e, 0, 'drop'); R.setType(e, 1, 'failure');
   assert.equal(e.sets[0].pr, undefined); assert.equal(e.sets[1].pr, true);
 });
+
+// ---------- H5 ----------
+test('H5 buildExercise: timed sets weigh 0; spring keeps the last count', () => {
+  const t = R.buildExercise({ name: 'Plank', ko: '플랭크', mode: 'time', primary: ['복근'], inc: 5 }, 'plank', { sets: 2, repMin: 30, repMax: 60, rir: 2, rest: 60 }, undefined, makeId);
+  assert.deepEqual(t.sets.map((s) => [s.weight, s.reps]), [[0, 30], [0, 30]]);
+  const lib = { name: 'Row', ko: '로우', mode: 'spring', primary: ['등'], inc: 1 };
+  const last = { ...ex('row', [set(3, 10)], { mode: 'spring' }) };
+  const sp = R.buildExercise(lib, 'row', { sets: 1, repMin: 10, repMax: 12, rir: 2, rest: 45 }, last, makeId);
+  assert.equal(sp.sets[0].weight, 3); assert.equal(sp.snap.rule, 'manual', 'rule-less spring snapshot: manual');
+});
+
+test('H5 warmKind / setInvalid / clampDone', () => {
+  assert.equal(R.warmKind({ mode: 'time', equip: '맨몸' }), null);
+  assert.equal(R.warmKind({ mode: 'spring', equip: '리포머' }), null);
+  assert.equal(R.setInvalid(ex('p', [], { mode: 'time' }), { reps: 30, weight: 0 }), null);
+  assert.equal(R.setInvalid(ex('p', [], { mode: 'time' }), { reps: 0, weight: 0 }), 'reps');
+  assert.equal(R.setInvalid(ex('r', [], { mode: 'spring' }), { reps: 10, weight: 0 }), 'weight');
+  assert.equal(R.setInvalid(ex('r', [], { mode: 'spring' }), { reps: 10, weight: 1 }), null);
+  const a = { reps: 701.4, weight: 5 }; R.clampDone(ex('p', [], { mode: 'time' }), a); assert.deepEqual([a.weight, a.reps], [0, 600]);
+  const b = { reps: 10, weight: 2.5 }; R.clampDone(ex('r', [], { mode: 'spring' }), b); assert.equal(b.weight, 3);
+  const c = { reps: 10, weight: 25 }; R.clampDone(ex('r', [], { mode: 'spring' }), c); assert.equal(c.weight, 20);
+});
+
+test('H5 isPR: longest hold wins, springs never', () => {
+  const prev = past('p', 1, [ex('plank', [set(0, 40)], { mode: 'time' })]);
+  const cur = ex('plank', [set(0, 45), open(0, 45)], { mode: 'time' }), sess = { id: 'c', exercises: [cur] };
+  assert.equal(R.isPR([prev], sess, cur, cur.sets[0]), true);
+  assert.equal(R.isPR([prev], sess, cur, { ...cur.sets[1], done: true }), false, 'same as this session\'s 45');
+  assert.equal(R.isPR([], sess, cur, cur.sets[0]), false, 'no history');
+  const sp = ex('row', [set(9, 12)], { mode: 'spring' });
+  assert.equal(R.isPR([past('q', 1, [ex('row', [set(1, 10)], { mode: 'spring' })])], { id: 'c', exercises: [sp] }, sp, sp.sets[0]), false);
+});
+
+test('H5 closeOut keeps the prescribed main-set count', () => {
+  const e = ex('k', [set(0, 20), open(0, 20), open(0, 20), open(0, 5, { type: 'warmup' })], { mode: 'bodyweight' });
+  R.closeOut({ exercises: [e] });
+  assert.equal(e.planned, 3); assert.equal(e.sets.length, 1);
+});

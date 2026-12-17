@@ -318,6 +318,8 @@ nav button { min-height: 48px; padding: 4px 0; }
 .phead .last span { font-size: 11.5px; } .phead .last b { font-size: 16px; } .phead .last em { margin-left: 2px; font-size: 11px; }
 .phead .last.none b { font-size: 13px; }
 .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.duo.one { grid-template-columns: 1fr; } /* H5: timed sets have no weight field */
+.btn.hold { width: 100%; margin-top: 8px; } .btn.hold b { font-variant-numeric: tabular-nums; font-size: 18px; }
 .duo .stepper, .panel .duo .stepper { grid-template-columns: 44px 1fr 44px; gap: 4px; margin: 0; }
 .duo .step, .panel .duo .step, .panel .duo .stepper.small .step { height: 52px; border-radius: 6px; } .duo .step .ic { width: 22px; height: 22px; }
 .duo .val input, .panel .duo .val input { font-size: 40px; min-height: 44px; }
