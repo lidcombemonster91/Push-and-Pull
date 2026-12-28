@@ -900,6 +900,17 @@ test('H5 code check 1 (CR-01, 03, 04): a malformed backup is refused at the door
   for (const [a, b] of [[0, 60], [30, 601], [60, 30], [1.5, 60]]) assert.ok(L.validateBackup(bk({ lib: { ...ex, repMin: a, repMax: b } })), `time targets ${a}-${b}`);
 });
 
+test('H5 code check 2 (R2C-04): a timed workout in a backup must carry both target bounds', () => {
+  const snap = (o) => ({ app: L.APP_ID, schema: 1, data: { exercises: {}, routines: {},
+    sessions: [{ id: 's', startedAt: 1, status: 'done', exercises: [{ snap: { name: 'P', mode: 'time', ...o }, sets: [] }] }] } });
+  assert.equal(L.validateBackup(snap({ repMin: 30, repMax: 60 })), null);
+  assert.ok(L.validateBackup(snap({ repMax: 60 })), 'no minimum');
+  assert.ok(L.validateBackup(snap({ repMin: 30 })), 'no maximum');
+  assert.ok(L.validateBackup(snap({ repMin: 30, repMax: null })), 'a null maximum');
+  // a non-timed snapshot keeps its old freedom
+  const kg = snap({}); kg.data.sessions[0].exercises[0].snap.mode = 'machine'; assert.equal(L.validateBackup(kg), null);
+});
+
 test('H5 code check 1 (CR-03, 05): stored data is still repaired on load, never inventing a measurement', () => {
   const d = { exercises: {}, routines: {}, sessions: [{ exercises: [
     { snap: { mode: 'time', repMax: 900 }, sets: [{ type: 'work', done: true, reps: 0, pr: true, doneAt: 5 }, { type: 'work', done: true, reps: -4 }, { type: 'work', done: true, reps: null, pr: true, doneAt: 5 }] },

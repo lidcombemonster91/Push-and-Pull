@@ -472,7 +472,7 @@ export function validateBackup(o) {
     for (const e of s.exercises) {
       if (!e || !e.snap || !str(e.snap.name) || !isMode(e.snap.mode) || !isArr(e.sets) || badRir(e.snap.rir) || ['rest', 'repMin', 'repMax', 'inc'].some((k) => e.snap[k] != null && !Number.isFinite(e.snap[k]))) return '운동 기록 중 손상된 항목이 있습니다.';
       if (e.sets.some(badSet)) return '세트 기록 중 손상된 항목이 있습니다.';
-      if (e.snap.mode === 'time' && badTimeTargets(e.snap, false)) return '운동 기록 중 손상된 항목이 있습니다.';
+      if (e.snap.mode === 'time' && badTimeTargets(e.snap, true)) return '운동 기록 중 손상된 항목이 있습니다.';
       if (e.sets.some((x) => x.done && badMeasure(e.snap.mode, x))) return '세트 기록 중 손상된 항목이 있습니다.';
     }
     if (s.pain != null && (!isArr(s.pain) || s.pain.some((p) => !p || !str(p.part) || !optNum(p.level) || (p.note != null && !str(p.note))))) return '통증 기록이 손상되었습니다.';

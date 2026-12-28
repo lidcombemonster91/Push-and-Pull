@@ -463,5 +463,65 @@ const kneeDone = (t) => ({ id: 's-knee', status: 'done', routineId: 'r-home-a', 
   await o.ctx.close();
 }
 
+// ---- 12. code check 2 (Codex H5-R2C-01, 02, 04 is a unit test, 05, 06, 07)
+{
+  const o = await open(); const { p, A, S, seed } = o;
+  const put = async (c, v) => { await p.fill(`[data-c=${c}]`, v); await p.dispatchEvent(`[data-c=${c}]`, 'change'); };
+  // R2C-01: springs set per set by "apply" are not flattened by the first completed set
+  const fw = (id, t) => ({ id, status: 'done', routineId: 'r-home-reformer', routineName: 'Reformer Full Body', startedAt: t - 3600e3, endedAt: t, pain: [],
+    exercises: [{ id: id + 'e', exerciseId: 'reformer-footwork', planned: 3, snap: { name: 'Reformer Footwork', ko: '리포머 풋워크', mode: 'spring', primary: ['대퇴사두'], secondary: [], repMin: 10, repMax: 15, rir: 2, rest: 45, inc: 1, rule: 'strict' },
+      sets: [3, 2, 1].map((w, i) => ({ id: id + i, type: 'work', weight: w, reps: 8, rir: 2, done: true, doneAt: t })) }] });
+  await seed('d.exercises["reformer-footwork"].rule = "strict"; d.sessions.push(...arg);', [fw('f1', NOW - 3 * 86400e3), fw('f2', NOW - 86400e3)]);
+  await A('setPlace', 'home'); await start(o, 'r-home-reformer'); await A('applySug');
+  assert.deepEqual((await curEx(p)).sets.map((x) => x.weight), [2, 1, 1]);
+  await A('complete'); await A('tStop');
+  assert.deepEqual((await curEx(p)).sets.map((x) => x.weight), [2, 1, 1]);
+  ok('springs applied per set (3·2·1 → 2·1·1) stay 2·1·1 after the first set is done');
+  await finish(o);
+
+  // R2C-06: a kg entry starting with the decimal mark still records
+  await A('setPlace', 'gym'); await start(o, 'r-push');
+  const w0 = async () => (await curEx(p)).sets[0].weight;
+  await put('wInput', '.5'); assert.equal(await w0(), 0.5);
+  await put('wInput', '20'); await put('wInput', ',5'); assert.equal(await w0(), 0.5);
+  await put('wInput', '20'); await put('wInput', '5kg'); assert.equal(await w0(), 20, '"5kg" is still refused');
+  ok('kg: ".5" and ",5" record 0.5; "5kg" is refused');
+
+  // R2C-05: a note being typed does not keep a workout another tab has finished
+  await A('openFinish'); await A('discard'); await A('confirmOk');
+  await A('setPlace', 'home'); await start(o, 'r-home-a'); await A('selEx', 4);
+  await A('holdStart'); await p.clock.runFor(2_000); await p.click('details.acc:not([data-i]) summary'); await p.focus('[data-i=note]');
+  const p2 = await o.ctx.newPage(); await p2.goto(U); await p2.waitForFunction(() => window.__pp);
+  await p2.evaluate(() => { const S = window.__pp.S, s = S.sessions.find((x) => x.status === 'active'); s.status = 'done'; s.endedAt = Date.now(); S.activeId = null; localStorage.setItem('pp:v1', JSON.stringify(S)); });
+  await p.waitForFunction(() => !window.__pp.S.activeId); await p2.close();
+  assert.equal(await p.locator('.panel').count(), 0, 'the finished workout screen is gone'); assert.equal(await p.locator('[data-a=complete]').count(), 0);
+  ok('another tab finishes the workout while a note is typed: the workout screen and its Complete button go away');
+  await o.ctx.close();
+}
+{
+  const o = await open(); const { p, A, seed } = o;
+  // R2C-02: a rename in an open exercise editor does not undo a unit change made in another tab
+  await A('tab', 'routines'); await A('openLib'); await A('editEx', 'plank'); await p.fill('#xKo', '플랭크 새 이름'); await p.focus('#xKo');
+  const p2 = await o.ctx.newPage(); await p2.goto(U); await p2.waitForFunction(() => window.__pp);
+  await p2.evaluate(() => { const S = window.__pp.S; S.exercises.plank.mode = 'bodyweight'; Object.assign(S.exercises.plank, { repMin: 8, repMax: 12 }); localStorage.setItem('pp:v1', JSON.stringify(S)); });
+  await p.waitForFunction(() => window.__pp.S.exercises.plank.mode === 'bodyweight'); await p2.close();
+  await p.evaluate(() => window.__pp.A.saveEx());
+  const pl = await p.evaluate(() => JSON.parse(localStorage.getItem('pp:v1')).exercises.plank);
+  assert.deepEqual([pl.mode, pl.repMin, pl.repMax], ['bodyweight', 8, 12]); assert.notEqual(pl.ko, '플랭크 새 이름');
+  assert.match(await p.textContent('#toast, .toast'), /다시 열어/);
+  ok('two tabs: an open exercise editor does not write seconds back over a unit changed elsewhere');
+  await p.keyboard.press('Escape');
+
+  // R2C-07: a failed save puts back the routine's own time, even with plank in it twice
+  await seed('const r = d.routines["r-home-a"]; r.items.push({ ...r.items[4], id: "dup" }); r.updatedAt = 12345;');
+  await p.evaluate(() => { const o = Storage.prototype.setItem; window.__set = o; Storage.prototype.setItem = function (k, v) { if (k === 'pp:v1') throw new DOMException('full', 'QuotaExceededError'); return o.call(this, k, v); }; });
+  await p.evaluate(() => { window.__pp.A.openLib(); window.__pp.A.editEx('plank'); });
+  await p.selectOption('#xMode', 'time'); await p.dispatchEvent('#xMode', 'change'); await p.evaluate(() => window.__pp.A.saveEx());
+  assert.equal(await p.evaluate(() => window.__pp.S.routines['r-home-a'].updatedAt), 12345);
+  await p.evaluate(() => { Storage.prototype.setItem = window.__set; });
+  ok('storage full: a routine with plank twice gets its own time back');
+  await o.ctx.close();
+}
+
 await b.close(); srv.close();
 console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : '  ✓ no page errors'); process.exit(errs.length ? 1 : 0);

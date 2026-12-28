@@ -1178,6 +1178,9 @@ function saveExerciseFromSheet() {
   const isNew = out.isNew; delete out.isNew;
   if (out.mode === 'spring') out.inc = 1;
   // H5: seconds ↔ reps against the SAVED definition: routine items take the new targets, an open start draft closes (Codex H5-R2-05, H5-R3-03)
+  const base = ui.editBase?.id === out.id ? ui.editBase : null;
+  // another tab changed this exercise's mode while the editor was open: never write the old mode back (Codex H5-R2C-02)
+  if (base && S.exercises[out.id] && S.exercises[out.id].mode !== base.mode) { ui.sheet = { type: 'lib', q: '' }; render(); return toast(tr('운동 설정이 바뀌어 다시 열어 주세요'), 'bad'); }
   const prev = S.exercises[out.id], unitChanged = prev && (prev.mode === 'time') !== (out.mode === 'time');
   // the exercise and its routine items are one save: if storing fails, all of it goes back and the editor stays open (Codex H5-CR-11)
   const undo = [], draft = ui.startDraft; // the same item objects are put back, so anything holding them stays in step
@@ -1190,7 +1193,8 @@ function saveExerciseFromSheet() {
   }
   if (!save()) {
     if (prev) S.exercises[out.id] = prev; else delete S.exercises[out.id];
-    for (const [it, a, b, r, t] of undo) { it.repMin = a; it.repMax = b; r.updatedAt = t; }
+    // newest first: a routine holding the exercise twice ends at its first time (Codex H5-R2C-07)
+    for (const [it, a, b, r, t] of undo.reverse()) { it.repMin = a; it.repMax = b; r.updatedAt = t; }
     ui.startDraft = draft; return; // save() already showed the storage error
   }
   if (isNew && ui.pickCtx && ui.pickCtx !== 'lib') { pickerReturn(out.id); return; }
@@ -1309,6 +1313,7 @@ const A = {
         const base = pw[Math.min(k, pw.length - 1)].weight;
         const nw = lad ? L.ladderStep(lad, base, sug.delta > 0 ? 1 : -1) : null;
         st.weight = ex.snap.mode === 'spring' ? clamp(Math.round(base + sug.delta), 1, L.SPRING_MAX) : Math.max(0, nw ?? L.round025(base + sug.delta)); // springs stay 1..20 (Codex H5-09, H5-R2-03)
+        if (ex.snap.mode === 'spring') st.touched = true; // per-set springs are not flattened by the next completed set (Codex H5-R2C-01)
       }
       k++;
     }
@@ -1371,8 +1376,8 @@ const A = {
   pick: (id) => pickerReturn(id),
   // library
   openLib: () => { ui.pickCtx = 'lib'; ui.sheet = { type: 'lib', q: '' }; renderSheet(); },
-  editEx: (id) => { if (ui.pickCtx !== 'lib' && ui.sheet?.type !== 'lib') ui.pickCtx = 'lib'; ui.editEx = JSON.parse(JSON.stringify(S.exercises[id])); ui.sheet = { type: 'exedit', ex: ui.editEx }; renderSheet(); },
-  newExercise: () => { ui.editEx = blankExercise(); ui.sheet = { type: 'exedit', ex: ui.editEx }; renderSheet(); },
+  editEx: (id) => { if (ui.pickCtx !== 'lib' && ui.sheet?.type !== 'lib') ui.pickCtx = 'lib'; ui.editEx = JSON.parse(JSON.stringify(S.exercises[id])); ui.editBase = { id, mode: S.exercises[id].mode }; ui.sheet = { type: 'exedit', ex: ui.editEx }; renderSheet(); },
+  newExercise: () => { ui.editBase = null; ui.editEx = blankExercise(); ui.sheet = { type: 'exedit', ex: ui.editEx }; renderSheet(); },
   togMuscle: (id, el) => el.classList.toggle('on'),
   addAlt: () => { ui.parentEx = { ...ui.sheet.ex, ...snapshotForm() }; ui.prevCtx = ui.pickCtx; ui.pickCtx = 'alt-add'; ui.sheet = { type: 'picker', q: '' }; renderSheet(); },
   rmAlt: (id) => { ui.sheet.ex = { ...ui.sheet.ex, ...snapshotForm(), alts: ui.sheet.ex.alts.filter((x) => x !== id) }; ui.editEx = ui.sheet.ex; renderSheet(); },
@@ -1491,7 +1496,7 @@ document.addEventListener('change', (ev) => {
     const ex = cur(), i = selectedSet(ex); if (i < 0) return;
     const key = c === 'wInput' ? 'weight' : 'reps', m = ex.snap.mode;
     // the whole text must be a number: "12abc" is refused, not read as 12 (Codex H5-CR-02)
-    let v = /^\s*\d+(?:[.,]\d+)?\s*$/.test(el.value) ? num(el.value) : el.value.trim() === '' ? NaN : -1;
+    let v = /^\s*(?:\d+(?:[.,]\d*)?|[.,]\d+)\s*$/.test(el.value) ? num(el.value) : el.value.trim() === '' ? NaN : -1;
     // a completed hold or spring set must keep a measurement: no blank, no 0 (Codex H5-CR-02)
     const needs = ex.sets[i].done && ((m === 'time' && key === 'reps') || (m === 'spring' && key === 'weight'));
     if (needs && !(v >= 1)) v = -1;
@@ -1590,9 +1595,11 @@ $sheet.addEventListener('touchcancel', dragCancel);
 window.addEventListener('storage', (ev) => {
   if (ev.key !== 'pp:v1' || !ev.newValue) return;
   const typing = document.activeElement?.matches?.('input, textarea');
+  const shown = active()?.id;
   ui.hold = null; // H5: another tab changed the data: drop the hold timer rather than guess which set it meant (Codex H5-R2-07)
   load(); applyTheme(); // the theme follows at once, even while this tab is typing (REV-D4-002)
-  if (!typing) render(); else { const a = active(); ui.inWorkout = ui.inWorkout && !!a; holdRedraw(); } // no frozen Stop button (Codex H5-CR-08)
+  // the shown workout ended or was replaced: redraw even while typing, or its controls act on nothing (Codex H5-R2C-05)
+  if (!typing || (ui.inWorkout && active()?.id !== shown)) render(); else { const a = active(); ui.inWorkout = ui.inWorkout && !!a; holdRedraw(); } // no frozen Stop button (Codex H5-CR-08)
 });
 
 // ================= boot =================
