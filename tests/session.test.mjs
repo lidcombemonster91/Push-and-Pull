@@ -261,3 +261,19 @@ test('H5 closeOut keeps the prescribed main-set count', () => {
   R.closeOut({ exercises: [e] });
   assert.equal(e.planned, 3); assert.equal(e.sets.length, 1);
 });
+
+test('recheckPR: editing completed sets re-judges the marks in the order the sets were done (H5-R2-09)', () => {
+  const prev = past('p', 1, [ex('p', [set(50, 10)])]);
+  const a = set(60, 10, { doneAt: 1, pr: true }), b = set(60, 10, { doneAt: 2, pr: false }), c = open(60, 10), w = set(80, 5, { type: 'warmup', doneAt: 0 });
+  const cur = ex('p', [w, a, b, c]), sess = { id: 'c', exercises: [cur] }, marks = () => [w, a, b, c].map((s) => !!s.pr);
+  R.recheckPR([prev], sess, cur); assert.deepEqual(marks(), [false, true, false, false], 'nothing edited, nothing changes');
+  a.weight = 40; R.recheckPR([prev], sess, cur); assert.deepEqual(marks(), [false, false, true, false], 'the next set now beats history');
+  a.weight = 70; R.recheckPR([prev], sess, cur); assert.deepEqual(marks(), [false, true, false, false]);
+  b.weight = 75; R.recheckPR([prev], sess, cur); assert.deepEqual(marks(), [false, true, true, false], 'two records in a row are both kept');
+  R.recheckPR([], sess, cur); assert.deepEqual(marks(), [false, false, false, false], 'no history, no record');
+  a.reps = 0; a.pr = true; b.weight = 60; R.recheckPR([prev], sess, cur); assert.deepEqual(marks(), [false, false, true, false], 'a set edited to 0 reps holds no record (S33-CR-01)'); a.reps = 10; b.weight = 75;
+  // the same exercise twice in one workout: both entries are judged together
+  const d = set(65, 10, { doneAt: 3, pr: true }), second = ex('p', [d]); a.weight = 60; b.weight = 60;
+  R.recheckPR([prev], { id: 'c', exercises: [cur, second] }, cur); assert.deepEqual([!!a.pr, !!b.pr, !!d.pr], [true, false, true]);
+  a.weight = 70; R.recheckPR([prev], { id: 'c', exercises: [cur, second] }, cur); assert.deepEqual([!!a.pr, !!d.pr], [true, false]);
+});

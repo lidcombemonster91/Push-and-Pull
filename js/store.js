@@ -96,6 +96,7 @@ function adopt(d) {
   for (const e of Object.values(S.exercises)) { textOnly(e, 'primary'); textOnly(e, 'secondary'); }
   for (const s of Array.isArray(S.sessions) ? S.sessions : []) {
     if (!s || typeof s !== 'object') continue;
+    if (!Array.isArray(s.pain)) s.pain = []; // the workout screen counts them (V30-P); a backup with a wrong value was already refused
     // a finished workout must never be measured up to now (Codex V30-03); an undatable start then counts 0 min in sessionStats
     if (s.status === 'done' && usableTime(s.endedAt) == null && Number.isFinite(s.startedAt)) s.endedAt = s.startedAt;
     for (const ex of Array.isArray(s.exercises) ? s.exercises : []) if (ex?.snap && typeof ex.snap === 'object') { textOnly(ex.snap, 'primary'); textOnly(ex.snap, 'secondary'); }
@@ -201,6 +202,17 @@ export function save() {
     onError(e);
     return false;
   }
+}
+
+/** Share of the browser's storage in use, 0..100, or null when it can't be read. An estimate on the safe side: 5 MB per
+ *  address (iPhone Safari) and 2 bytes per character. Other apps on the same address share the limit, so every key counts.
+ *  With `own` only this app's key of that ending. */
+export function storageUse(own = null) {
+  try {
+    let n = 0;
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (own == null || k === KEY + own) n += k.length + (localStorage.getItem(k)?.length || 0); }
+    return Math.min(100, Math.round((n * 2 * 100) / (5 * 1024 * 1024)));
+  } catch (_) { return null; }
 }
 
 export function exportJSON() {

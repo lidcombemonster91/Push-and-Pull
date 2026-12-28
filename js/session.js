@@ -93,7 +93,7 @@ export function clampDone(ex, st) {
 }
 
 /** PR = heavier than, or a better e1RM than, every earlier work set (past sessions + this one). Needs some past history. */
-export function isPR(sessions, sess, ex, st) {
+export function isPR(sessions, sess, ex, st, seen = null) { // seen: judge only against these sets of today (recheckPR)
   const m = ex.snap.mode;
   if (!L.isMain(st) || m === 'spring') return false; // springs have no records (H5)
   if (m === 'time') { // the longest hold wins (H5)
@@ -101,7 +101,7 @@ export function isPR(sessions, sess, ex, st) {
     const b = L.bestBefore(sessions, ex.exerciseId, m, sess.id);
     if (!b.any) return false;
     let best = b.bestReps;
-    for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId && o.snap.mode === m && (o === ex || !o.skipped)) for (const s of L.doneWork(o)) if (s !== st) best = Math.max(best, s.reps);
+    for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId && o.snap.mode === m && (o === ex || !o.skipped)) for (const s of L.doneWork(o)) if (s !== st && (!seen || seen.has(s))) best = Math.max(best, s.reps);
     return st.reps > best;
   }
   if (!(st.weight > 0)) return false;
@@ -109,8 +109,19 @@ export function isPR(sessions, sess, ex, st) {
   if (!b.any) return false;
   let maxW = b.maxW, best1 = b.best1;
   // same eligibility as history (bestBefore): same exercise and mode, not skipped (IR-05); the entry being logged counts even if skipped
-  for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId && o.snap.mode === ex.snap.mode && (o === ex || !o.skipped)) for (const s of L.doneWork(o)) if (s !== st) { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, L.e1rm(s.weight, s.reps)); }
+  for (const o of sess.exercises) if (o.exerciseId === ex.exerciseId && o.snap.mode === ex.snap.mode && (o === ex || !o.skipped)) for (const s of L.doneWork(o)) if (s !== st && (!seen || seen.has(s))) { maxW = Math.max(maxW, s.weight || 0); best1 = Math.max(best1, L.e1rm(s.weight, s.reps)); }
   return st.weight > maxW || L.e1rm(st.weight, st.reps) > best1;
+}
+
+/** A completed set was edited, undone or deleted: judge today's completed sets of this exercise again, each against the
+ *  ones done before it, as when it was completed (H5-R2-09). Finished workouts are never touched. */
+export function recheckPR(sessions, sess, ex) {
+  const same = sess.exercises.filter((o) => o.exerciseId === ex.exerciseId && o.snap.mode === ex.snap.mode && (o === ex || !o.skipped));
+  for (const o of same) { const ok = new Set(L.doneWork(o)); for (const st of o.sets) if (st.pr && !ok.has(st)) st.pr = false; } // edited to 0 reps: no longer a record (S33-CR-01)
+  const rows = same.flatMap((o) => L.doneWork(o).map((st) => ({ o, st })));
+  rows.sort((a, b) => (a.st.doneAt || 0) - (b.st.doneAt || 0));
+  const seen = new Set();
+  for (const { o, st } of rows) { const v = isPR(sessions, sess, o, st, seen); if (!!st.pr !== v) st.pr = v; seen.add(st); }
 }
 
 /** Later main (work / failure) sets follow the weight you JUST did (20 → 25 → next starts at 25), except ones set

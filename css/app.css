@@ -492,6 +492,9 @@ main.pg select:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); } /* ev
 .recleg i.rb-bad { background: var(--rec-bad); } .recleg i.rb-amber { background: var(--rec-amber); } .recleg i.rb-ok { background: var(--rec-ok); }
 .advice.recadv { font-size: 13.5px; }
 
+/* the mark can change while a finger is on it (an edit is saved on blur): the row, not the icon, must take the tap (S33-CR-02) */
+.srow .ck .ic { pointer-events: none; }
+
 /* ---- H6 glossary: a term is a button (word + small i) ---- */
 .tb { position: relative; display: inline-flex; align-items: center; gap: 4px; text-align: left; }
 .tb .ic { width: 13px; height: 13px; flex: none; }

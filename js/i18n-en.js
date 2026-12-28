@@ -613,6 +613,10 @@ export const EN_DICT = {
  "전신 · 덤벨": "Full body · dumbbells",
  "리포머 · 필라테스": "Reformer · Pilates",
  "{r} 시작": "Start {r}",
+ "저장 공간이 거의 찼어요": "Storage is almost full",
+ "약 {n}% 썼어요. 가득 차면 새 기록을 저장할 수 없어요. 설정에서 JSON 백업을 먼저 내보낸 뒤, 기록 탭에서 오래된 운동을 지워 주세요.": "About {n}% used. When it is full, new sets can't be saved. Export a JSON backup in Settings first, then delete old workouts in History.",
+ "백업을 복원할 때 남겨 둔 복사본이 전체 공간의 약 {c}%를 차지해요.": "The copy kept when you restored a backup takes about {c}% of the space.",
+ "저장 공간: 약 {n}% 사용 (5MB 기준 추정)": "Storage used: about {n}% (estimate, of 5 MB)",
  // H6 glossary + muscle figure
  "RIR (여유 반복)": "RIR (reps left)",
  "세트를 끝냈을 때 몇 회 더 할 수 있었는지예요. 2는 '2회쯤 더 할 수 있었다', 0은 '더는 못 했다'는 뜻이에요.": "How many more reps you could have done when the set ended. 2 means about two more; 0 means none.",

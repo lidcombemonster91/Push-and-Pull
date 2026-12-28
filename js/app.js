@@ -1,4 +1,4 @@
-import { S, uid, load, save, status, setErrorHandler, timer, exportJSON, importJSON, resetAll, restoreDefaults } from './store.js';
+import { S, uid, load, save, status, setErrorHandler, timer, exportJSON, importJSON, resetAll, restoreDefaults, storageUse } from './store.js';
 import * as L from './logic.js';
 import * as R from './session.js';
 import { MUSCLES, EQUIPMENT } from './data.js';
@@ -10,7 +10,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v32'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v33'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -290,6 +290,10 @@ function completeSet(ex, idx) {
   save(); render();
 }
 
+/** After editing a completed set: PR marks of this exercise again, without a new cheer (H5-R2-09). */
+const recheck = (ex) => { const s = active(); if (s) R.recheckPR(S.sessions, s, ex); };
+const ckHTML = (st) => (st.done ? (L.isPRSet(st) ? 'PR' : icon('check')) : '');
+
 function finishSession(post) {
   const sess = active(); if (!sess) return null;
   // copy BEFORE closeOut: a failed save must bring the undone sets back too, or a retry would shrink `planned` (Codex H5-R2-02)
@@ -441,6 +445,12 @@ function nextRoutineId(place = curPlace()) { // the rotation runs within one pla
   if (!last) return order[0];
   return order[(order.indexOf(last.routineId) + 1) % order.length];
 }
+/** Before the storage is full (then new sets can't be saved): say so while there is still time to back up. */
+function fullHTML() {
+  const n = storageUse(); if (n == null || n < 80) return '';
+  const c = storageUse(':before-restore'); // the copy kept before a restore can be half of it: name it, or workouts get deleted for nothing (S33-CR-04)
+  return `<div class="advice" id="full"><b>${tr('저장 공간이 거의 찼어요')}</b><p>${tr('약 {n}% 썼어요. 가득 차면 새 기록을 저장할 수 없어요. 설정에서 JSON 백업을 먼저 내보낸 뒤, 기록 탭에서 오래된 운동을 지워 주세요.', { n })}${c >= 10 ? ' ' + tr('백업을 복원할 때 남겨 둔 복사본이 전체 공간의 약 {c}%를 차지해요.', { c }) : ''}</p></div>`;
+}
 function todayView() {
   const a = active();
   const now = Date.now(), ws = L.weekStart(now);
@@ -455,7 +465,7 @@ function todayView() {
   return `<div class="home"><header class="top"><div><p class="cap">${EN ? `${DAYS_LONG_EN[wd]}, ${fmtMD(d)}` : `${fmtMD(d)} ${DAYS[wd]}요일`}</p><h1>${tr('오늘')}</h1></div></header>
   ${motivationCard()}
   ${a ?`<section class="card resume"><div><b>${tr('진행 중인 운동')}</b><p class="mu">${esc(a.routineName)} · ${tr('{d}/{n}세트 · {c} 시작', { d: doneSets(a), n: totalSets(a), c: fmtClock(a.startedAt) })}</p></div><button class="btn primary" data-a="resume">${tr('이어하기')}</button></section>` : ''}
-  ${L.recoveryAdvice(S.sessions).map((r) => `<div class="advice ${r.level}"><b>${r.level === 'deload' ? termBtn('deload', tr('디로드 제안')) : tr('휴식 제안')}</b><p>${esc(advMsg(r))}</p></div>`).join('')}
+  ${fullHTML()}${L.recoveryAdvice(S.sessions).map((r) => `<div class="advice ${r.level}"><b>${r.level === 'deload' ? termBtn('deload', tr('디로드 제안')) : tr('휴식 제안')}</b><p>${esc(advMsg(r))}</p></div>`).join('')}
   <section class="week">
     <div><span class="big">${week.length}</span><span class="mu">${tr('이번 주 운동')}</span></div>
     <div><span class="big">${wk.s}</span><span class="mu">${tr('완료 세트')}</span></div>
@@ -579,7 +589,7 @@ function setRow(ex, st, i, sel) {
     <button class="sn" data-a="setType" data-id="${i}" aria-label="${esc(setName(ex.sets, i))} · ${tr('세트 종류')}">${setLabel(ex.sets, i)}</button>
     <button class="srest" data-a="selSet" data-id="${i}"><span class="prev">${p ? (ex.snap.mode === 'time' ? `${p.reps}${tr('초')}` : `${fmtNum(p.weight)}×${p.reps}`) : '–'}</span>
     <span class="cur">${setCur(st, ex.snap.mode)}</span>
-    <span class="ck">${st.done ? (L.isPRSet(st) ? 'PR' : icon('check')) : ''}</span></button></div>`;
+    <span class="ck">${ckHTML(st)}</span></button></div>`;
 }
 
 // the button sits inside the span: a button directly under .rir would take the first number's rounded corner (apple.css)
@@ -967,7 +977,7 @@ function settingsView() {
     <button class="row" data-a="restoreDef"><div><b>${tr('기본 운동/루틴 복원')}</b><p class="mu small">${tr('삭제한 기본 항목만 다시 추가 (수정한 항목은 유지)')}</p></div>${icon('chev')}</button>
     <button class="row danger" data-a="resetAll"><div><b>${tr('모든 데이터 초기화')}</b></div>${icon('chev')}</button></div>
   <input type="file" id="file" accept="application/json,.json" hidden>
-  <p class="mu small pad" id="persist">${tr('저장소: 상태 확인 중…')}</p>
+  <p class="mu small pad" id="persist">${tr('저장소: 상태 확인 중…')}</p>${((n) => (n == null ? '' : `<p class="mu small pad" id="usage">${tr('저장 공간: 약 {n}% 사용 (5MB 기준 추정)', { n })}</p>`))(storageUse())}
   <h2>${tr('앱 버전')}</h2>
   <div class="list grp"><button class="row" data-a="checkUpdate"><div><b>${tr('업데이트 확인')}</b><p class="mu small">${tr('현재 {v} · 새 버전이 있으면 바로 적용 (운동 기록은 그대로)', { v: BUILD })}</p></div>${icon('reset')}</button></div>
   <p class="mu small pad" id="build">${tr('Push &amp; Pull v1 · kg 단위')} · ${BUILD}</p>`;
@@ -1317,19 +1327,20 @@ const A = {
     if (ex.snap.mode === 'spring') st.weight = clamp(Math.round(st.weight ?? 0) + Math.sign(+id), 1, L.SPRING_MAX); // whole springs, 1..20 (Codex H5-08)
     else if (lad) { const nw = L.ladderStep(lad, st.weight, +id > 0 ? 1 : -1); if (nw == null) return toast(+id > 0 ? tr('보유한 덤벨 중 가장 무거운 무게예요') : tr('보유한 덤벨 중 가장 가벼운 무게예요')); st.weight = nw; }
     else st.weight = Math.max(0, L.round025((st.weight ?? 0) + +id * ex.snap.inc));
+    if (st.done) recheck(ex);
     save(); render();
   },
   useLast: () => {
     const ex = cur(), i = selectedSet(ex), st = ex.sets[i], p = prevFor(ex, i); if (!p) return;
-    st.weight = p.weight; st.reps = p.reps; st.touched = true; save(); render(); toast(`${tr('지난번')} ${fmtSet(ex.snap.mode, p)} ${tr('적용')}`);
+    st.weight = p.weight; st.reps = p.reps; st.touched = true; if (st.done) recheck(ex); save(); render(); toast(`${tr('지난번')} ${fmtSet(ex.snap.mode, p)} ${tr('적용')}`);
   },
-  pickW: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.weight = +id; st.touched = true; save(); render(); },
-  rStep: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)], t = ex.snap.mode === 'time'; st.reps = clamp((st.reps || 0) + (t ? 5 * Math.sign(+id) : +id), t && st.done ? 1 : 0, t ? L.TIME_MAX : 100); save(); render(); }, // H5: holds step 5 s up to 600 (Codex H5-10); a completed hold keeps at least 1 s (H5-CR-02)
+  pickW: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.weight = +id; st.touched = true; if (st.done) recheck(ex); save(); render(); },
+  rStep: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)], t = ex.snap.mode === 'time'; st.reps = clamp((st.reps || 0) + (t ? 5 * Math.sign(+id) : +id), t && st.done ? 1 : 0, t ? L.TIME_MAX : 100); if (st.done) recheck(ex); save(); render(); }, // H5: holds step 5 s up to 600 (Codex H5-10); a completed hold keeps at least 1 s (H5-CR-02)
   setRir: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; if (!st || st.type === 'failure') return; st.rir = +id; save(); render(); },
   complete: () => { const ex = cur(); completeSet(ex, selectedSet(ex)); },
   restAdj: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.rest = clamp(restFor(ex, st) + +id, 0, 900); save(); render(); },
   linkEx: (id) => { const s = active(), i = +id; if (s.exercises[i + 1]) { s.exercises[i].link = !s.exercises[i].link; if (s.exercises[i].link && s.exercises[i + 1]) s.exercises[i + 1].link = false; if (s.exercises[i].link && s.exercises[i - 1]) s.exercises[i - 1].link = false; save(); renderSheet(); render(); } },
-  uncomplete: () => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.done = false; st.pr = false; delete st.doneAt; save(); render(); },
+  uncomplete: () => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.done = false; st.pr = false; delete st.doneAt; recheck(ex); save(); render(); },
   addSet: () => { // copies the last main set: never a drop's lighter weight, never a failure's forced RIR 0
     const ex = cur(), l = ex.sets.filter(L.isMain).at(-1);
     ex.sets.push(newSet('work', ex.snap.mode === 'time' ? 0 : l ? l.weight : null, l ? l.reps : ex.snap.repMin, l && l.type !== 'failure' ? l.rir : ex.snap.rir));
@@ -1338,7 +1349,7 @@ const A = {
   delSet: () => {
     const ex = cur(); if (ex.sets.length < 2) return;
     const i = selectedSet(ex) >= 0 ? selectedSet(ex) : ex.sets.length - 1;
-    const del = () => { ex.sets.splice(i, 1); ui.setIdx = null; save(); closeSheet(); render(); };
+    const del = () => { const [gone] = ex.sets.splice(i, 1); if (gone?.done) recheck(ex); ui.setIdx = null; save(); closeSheet(); render(); };
     if (ex.sets[i].done) confirmSheet(tr('완료한 세트를 삭제할까요?'), { time: tr('기록된 시간이 사라집니다.'), spring: tr('기록된 스프링 개수와 반복수가 사라집니다.') }[ex.snap.mode] || tr('기록된 중량과 반복수가 사라집니다.'), tr('삭제'), del); else del();
   },
   calcWarm: () => {
@@ -1483,7 +1494,8 @@ const A = {
       // only this app's own worker: a worker of a parent path can control the page too (Codex R2-04)
       const reg = navigator.serviceWorker?.controller && (await navigator.serviceWorker.getRegistration());
       if (reg && reg.scope === new URL('./', location.href).href) {
-        await reg.update();
+        // failed: stay and say so. The fallback below would only reload the old files from this worker's cache (S33-CR-03)
+        try { await reg.update(); } catch (_) { return toast(tr('업데이트를 끝내지 못했어요. 앱을 닫았다가 다시 열어 보세요.'), 'bad'); }
         // the reload comes only from the takeover (it waits for typing to end); no forced reload that could drop an edit (Codex R2-05)
         setTimeout(() => { if (!swTookOver) toast(tr('업데이트를 끝내지 못했어요. 앱을 닫았다가 다시 열어 보세요.'), 'bad'); }, 15000);
         return;
@@ -1571,9 +1583,11 @@ document.addEventListener('change', (ev) => {
     else if (!Number.isFinite(v) || v < 0 || v > max) { toast(tr('올바른 숫자를 입력하세요'), 'bad'); el.value = ex.sets[i][key] != null && ex.sets[i][key] !== 0 ? fmtNum(ex.sets[i][key]) : ''; return; }
     else ex.sets[i][key] = key === 'weight' ? v : Math.round(v);
     if (key === 'weight') ex.sets[i].touched = true;
+    if (ex.sets[i].done) recheck(ex);
     save();
     // patch only the text of the selected row's value; never replace a tappable element
     const cell = document.querySelector('.srow.sel .cur'); if (cell) cell.innerHTML = setCur(ex.sets[i], m);
+    document.querySelectorAll('.srow .ck').forEach((e, k) => { const st = ex.sets[k], h = st ? ckHTML(st) : ''; if ((e.textContent.trim() === 'PR') !== (h === 'PR')) e.innerHTML = h; }); // only marks that changed
   } else if (c === 'xMode') { // H5: the editor follows the chosen mode at once
     const sh = ui.sheet; if (sh?.type !== 'exedit') return;
     const before = sh.ex.mode, m = el.value, ex = { ...sh.ex, ...snapshotForm(), mode: m };

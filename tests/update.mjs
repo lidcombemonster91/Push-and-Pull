@@ -14,11 +14,11 @@ const srv = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': T[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=600' }); // like GitHub Pages
   res.end(fs.readFileSync(f));
 });
-await new Promise((r) => srv.listen(4197, r));
+await new Promise((r) => srv.listen(4211, r));
 let n = 0; const ok = (m) => console.log(`  ✓ U${++n}. ${m}`);
 const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 } }); const p = await ctx.newPage();
 const build = () => p.evaluate(() => { const m = document.getElementById('build')?.textContent.match(/pp-[\w-]+/); return m && m[0]; });
-await p.goto('http://localhost:4197/'); await p.waitForSelector('nav'); await p.evaluate(() => navigator.serviceWorker.ready);
+await p.goto('http://localhost:4211/'); await p.waitForSelector('nav'); await p.evaluate(() => navigator.serviceWorker.ready);
 await p.reload(); await p.waitForSelector('nav'); await p.click('[data-a=tab][data-id=settings]');
 const v1 = await build(); assert.ok(v1); ok(`installed and controlled by the service worker (${v1})`);
 await p.click('[data-a=tab][data-id=today]'); await p.click('[data-a=openStart]'); await p.click('[data-a=doStart]'); await p.waitForSelector('.panel');
@@ -29,7 +29,7 @@ for (const [f, a, z] of [['js/app.js', `const BUILD = '${v1}'`, "const BUILD = '
   const fp = path.join(site, f); const s = fs.readFileSync(fp, 'utf8'); assert.ok(s.includes(a), f); fs.writeFileSync(fp, s.replace(a, z));
 }
 // next time the user opens the app (one navigation), it should end up on the new version by itself
-await p.goto('http://localhost:4197/'); await p.waitForFunction(() => window.__pp, null, { timeout: 15000 });
+await p.goto('http://localhost:4211/'); await p.waitForFunction(() => window.__pp, null, { timeout: 15000 });
 await p.waitForFunction(async () => { const r = await fetch('js/app.js'); return (await r.text()).includes("'pp-next'"); }, null, { timeout: 15000 });
 // The new service worker takes over and the app reloads itself once, at a moment we can't predict.
 // Instead of sleeping a fixed time, keep looking at the Settings build line until it says pp-next;
@@ -51,10 +51,10 @@ await b.close(); srv.close(); fs.rmSync(site, { recursive: true, force: true });
     const f = path.join(site2, p); if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': T[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=600' }); res.end(fs.readFileSync(f));
   });
-  await new Promise((r) => srv2.listen(4199, r));
+  await new Promise((r) => srv2.listen(4212, r));
   const b2 = await chromium.launch(); const c2 = await b2.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 } }); const q = await c2.newPage();
   const bld = () => q.evaluate(() => document.getElementById('build')?.textContent.match(/pp-[\w-]+/)?.[0]);
-  await q.goto('http://localhost:4199/'); await q.waitForSelector('nav'); await q.evaluate(() => navigator.serviceWorker.ready); await q.reload(); await q.waitForSelector('nav');
+  await q.goto('http://localhost:4212/'); await q.waitForSelector('nav'); await q.evaluate(() => navigator.serviceWorker.ready); await q.reload(); await q.waitForSelector('nav');
   await q.click('[data-a=tab][data-id=settings]'); const cur = await bld();
   await q.click('[data-a=checkUpdate]'); await q.waitForFunction(() => /최신 버전이에요/.test(document.getElementById('toast').textContent));
   ok(`button on the newest version says "최신 버전이에요 (${cur})"`);
@@ -80,7 +80,7 @@ await b.close(); srv.close(); fs.rmSync(site, { recursive: true, force: true });
   // No service worker here, so the browser can't take over on its own and only the button could reload the page.
   {
     const c3 = await b2.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' }); const r = await c3.newPage();
-    await r.goto('http://localhost:4199/'); await r.waitForSelector('nav'); await r.click('[data-a=tab][data-id=settings]');
+    await r.goto('http://localhost:4212/'); await r.waitForSelector('nav'); await r.click('[data-a=tab][data-id=settings]');
     for (const f of [['js/app.js', 'BUILD'], ['sw.js', 'VERSION']]) { const fp = path.join(site2, f[0]); fs.writeFileSync(fp, fs.readFileSync(fp, 'utf8').replace(`const ${f[1]} = 'pp-button'`, `const ${f[1]} = 'pp-button2'`)); }
     const full = () => r.evaluate(() => { window.__origSet ||= Storage.prototype.setItem; const orig = window.__origSet; Storage.prototype.setItem = function (k, v) { if (k === 'pp:v1') throw new DOMException('full', 'QuotaExceededError'); return orig.call(this, k, v); }; window.__noReload = true; });
     const roomy = () => r.evaluate(() => { Storage.prototype.setItem = window.__origSet; });
@@ -104,6 +104,15 @@ await b.close(); srv.close(); fs.rmSync(site, { recursive: true, force: true });
     await r.click('[data-a=setLang][data-id=en]'); await r.waitForFunction(() => /저장 실패/.test(document.getElementById('toast').textContent)); await r.waitForTimeout(800);
     assert.deepEqual(await r.evaluate(() => [window.__noReload, [window.__pp.S.settings.lang], document.documentElement.lang]), [true, lang0, 'ko']); ok('storage full → the language switch keeps the page and the language (LB-04)');
     await c3.close();
+  }
+  { // the version check works but the worker's own update fails: say so, no reload into the old version (S33-CR-03)
+    const c4 = await b2.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 } }), r = await c4.newPage(); r.setDefaultTimeout(8000);
+    await r.goto('http://localhost:4212/'); await r.waitForSelector('nav'); await r.evaluate(() => navigator.serviceWorker.ready); await r.reload(); await r.waitForSelector('nav');
+    await r.evaluate(() => { window.__noReload = true; ServiceWorkerRegistration.prototype.update = () => Promise.reject(new TypeError('network')); const f = window.fetch; window.fetch = (u, o) => (String(u).startsWith('sw.js?check') ? Promise.resolve(new Response("const VERSION = 'pp-v999'")) : f(u, o)); });
+    await r.click('[data-a=tab][data-id=settings]'); await r.click('[data-a=checkUpdate]');
+    await r.waitForFunction(() => /업데이트를 끝내지 못했어요/.test(document.getElementById('toast').textContent)); await r.waitForTimeout(500);
+    assert.equal(await r.evaluate(() => window.__noReload), true); assert.ok(!r.url().includes('v=')); ok('the worker cannot update: a message instead of a silent reload into the old version (S33-CR-03)');
+    await c4.close();
   }
   await b2.close(); srv2.close(); fs.rmSync(site2, { recursive: true, force: true });
 }
