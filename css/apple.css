@@ -66,7 +66,7 @@ nav button.on, nav button.on .ic { color: var(--amber); }
 .duo .stepper, .panel .duo .stepper { grid-template-columns: 44px 1fr 44px; }
 .duo .val span { white-space: normal; word-break: keep-all; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 /* RIR as an iOS segmented control: grey track, the chosen value is a light pill inside it */
-.panel .rir { gap: 0; } .panel .rir .rirlab { margin-right: 8px; }
+.panel .rir { gap: 0; min-height: 36px; } .panel .rir .rirlab { margin-right: 8px; }
 .rir .chip, .panel .rir .chip { height: 36px; margin: 0; border-radius: 0; background: var(--s2); color: var(--mu); }
 .rir > button.chip:first-of-type { border-radius: 10px 0 0 10px; } .rir > button.chip:last-of-type { border-radius: 0 10px 10px 0; }
 .rir .chip.on, .panel .rir .chip.on { background: var(--tx); color: #101316; border-radius: 10px; box-shadow: inset 0 0 0 2px var(--s2); }

@@ -491,3 +491,29 @@ main.pg select:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); } /* ev
 .recleg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .recleg i.rb-bad { background: var(--rec-bad); } .recleg i.rb-amber { background: var(--rec-amber); } .recleg i.rb-ok { background: var(--rec-ok); }
 .advice.recadv { font-size: 13.5px; }
+
+/* ---- H6 glossary: a term is a button (word + small i) ---- */
+.tb { position: relative; display: inline-flex; align-items: center; gap: 4px; text-align: left; }
+.tb .ic { width: 13px; height: 13px; flex: none; }
+.tb::after { content: ""; position: absolute; inset: -8px; } /* larger touch area, never over a neighbour button */
+/* week summary: the whole cell opens it */
+.week .tb { position: static; align-self: flex-start; gap: 3px; } .week .tb .ic { width: 11px; height: 11px; } .week .tb::after { inset: 0; }
+.week .mu { white-space: nowrap; } /* one-line labels keep the numbers level (H6-CR-01) */
+@media (max-width: 389px) { .week > div { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 350px) { .week .mu { font-size: 11px; } }
+/* RIR label: fills the row; a failure set has no number chips, so the row keeps their height */
+.panel .rir { min-height: 38px; } .panel .rirlab { align-self: stretch; }
+.rirlab .tb { flex: 1; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; line-height: 1.1; }
+.rirlab .tb > span { display: flex; align-items: center; gap: 3px; } .rirlab .tb .ic { width: 11px; height: 11px; } .rirlab .tb::after { inset: -3px 0; }
+.h2r { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .h2r .tb { font-size: 13px; color: var(--mu); margin: 22px 2px 8px 0; }
+.btn.tball { margin: 8px 0; } .btn.tball .ic { width: 15px; height: 15px; }
+.terms h4 { margin: 14px 0 4px; font-size: 15px; } .terms h4:first-child { margin-top: 4px; } .terms p { font-size: 14.5px; line-height: 1.55; margin: 0 0 8px; }
+.tip { margin: 8px 0; } .tip summary { min-height: 44px; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--mu); cursor: pointer; list-style: none; }
+.tip summary::-webkit-details-marker { display: none; } .tip summary .ic { width: 16px; height: 16px; } .tip summary::after { content: "+"; margin-left: auto; font-size: 20px; } .tip[open] summary::after { content: "–"; }
+/* ---- H6 muscles used (form guide). Not the recovery colours, and not tappable ---- */
+.mfigs { display: flex; justify-content: center; gap: 20px; } .mfig figure { margin: 0; flex: 1; max-width: 110px; text-align: center; }
+.mfig svg { width: 100%; height: auto; display: block; } .mfig .sil { fill: var(--line); } .mfig figcaption { font-size: 12px; color: var(--mu); margin-top: 4px; }
+.mf { fill: var(--amber); } .mf path { stroke: var(--s1); stroke-width: .8; } .mf.sub { fill-opacity: .35; } .mf.sub path { stroke: var(--amber); stroke-width: 1.6; }
+.mleg { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 13px; margin: 8px 0 4px; }
+.mleg i { display: inline-block; position: relative; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--amber); overflow: hidden; }
+.mleg i.sub { background: none; border: 1.5px solid var(--amber); } .mleg i.sub::before { content: ""; position: absolute; inset: 0; background: var(--amber); opacity: .35; }

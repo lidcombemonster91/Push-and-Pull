@@ -30,10 +30,12 @@ const close = () => p.click('.sheetbox .xbtn');
 // workout + every sheet
 await A('openStart', 'r-push'); await A('sMin', 30); await A('sCond', 1); await noKorean(p, 'start sheet'); await A('doStart'); await p.waitForSelector('.panel');
 await noKorean(p, 'workout (first time)'); ok('workout screen + start sheet: no Korean');
-await p.click('details.acc >> nth=0'); await noKorean(p, 'form guide'); ok('form guide translated (built-in exercise)');
+await p.click('details.acc >> nth=0'); assert.equal(await p.locator('.mfig svg').count(), 2); await noKorean(p, 'form guide'); ok('form guide and muscle figure translated (built-in exercise)');
 await A('pickW', 20); await A('complete'); await noKorean(p, 'workout after set + timer'); ok('timer bar + carry-over: no Korean');
+await A('term', 'rir'); await noKorean(p, 'RIR term sheet'); await close();
+await p.click('.srow.sel .sn'); await p.click('.tip summary'); await noKorean(p, 'set type sheet + terms'); await close();
 await A('timerInfo'); await noKorean(p, 'timer info sheet'); await close();
-await A('openExList'); await noKorean(p, 'exercise list sheet'); await A('addToSession'); await noKorean(p, 'picker'); await close();
+await A('openExList'); await p.click('.tip summary'); await noKorean(p, 'exercise list sheet + superset'); await A('addToSession'); await noKorean(p, 'picker'); await close();
 await A('openAlt'); await noKorean(p, 'alternatives sheet'); await close();
 await p.click('summary:has-text("Notes")'); await A('openPain'); await A('pickPart', 'Shoulders'); await noKorean(p, 'pain sheet'); await close();
 await A('openFinish'); await noKorean(p, 'finish sheet'); await A('doFinish'); await noKorean(p, 'summary sheet'); await close(); ok('all workout sheets: no Korean');
@@ -52,10 +54,12 @@ await A('selEx', ez); await A('openPlate'); await p.fill('#plW', '61'); await p.
 await A('openFinish'); await A('discard'); await A('confirmOk');
 for (const tb of ['routines', 'history', 'progress', 'settings']) { await A('tab', tb); await noKorean(p, tb); }
 ok('Routines / History / Progress / Settings tabs: no Korean');
-await A('tab', 'routines'); await A('openRoutine', 'r-push'); await noKorean(p, 'routine editor'); await A('editItem', 0); await noKorean(p, 'item sheet'); await A('editExFromItem'); await noKorean(p, 'exercise editor'); await close(); await A('backRoutines');
+await A('tab', 'routines'); await A('openRoutine', 'r-push'); await noKorean(p, 'routine editor'); await A('editItem', 0); await p.click('.tip summary'); await noKorean(p, 'item sheet + RIR'); await A('editExFromItem'); await p.click('.tip summary'); await noKorean(p, 'exercise editor + RIR'); await close(); await A('backRoutines');
 await A('openLib'); await noKorean(p, 'library'); await A('newExercise'); await noKorean(p, 'new exercise'); await close(); ok('routine editor, library, exercise editor: no Korean');
-await A('tab', 'history'); await p.click('.list .row >> nth=0'); await noKorean(p, 'session detail'); ok('history detail: no Korean');
-await A('tab', 'progress'); for (const m of ['maxW', 'volume', 'totalReps']) await A('metric', m); await noKorean(p, 'progress metrics'); ok('progress (all metrics): no Korean');
+await A('tab', 'history'); await p.click('.list .row >> nth=0'); await noKorean(p, 'session detail'); await A('term', 'rir,e1rm,warmup,drop,failure'); await noKorean(p, 'session terms'); await close(); ok('history detail: no Korean');
+await A('tab', 'progress'); await A('term', 'volume'); await noKorean(p, 'volume term'); await close(); await A('term', 'e1rm,volume'); await noKorean(p, 'chart terms'); await close();
+await p.evaluate(() => window.__pp.A.term('superset,deload')); await noKorean(p, 'superset + deload terms'); await close();
+for (const m of ['maxW', 'volume', 'totalReps']) await A('metric', m); await noKorean(p, 'progress metrics'); ok('progress (all metrics): no Korean');
 await A('tab', 'settings'); await A('resetAll'); await noKorean(p, 'reset confirm'); await close();
 // switch back to Korean and verify, then back to English
 await A('setLang', 'ko'); await p.waitForSelector('nav'); assert.equal(await p.evaluate(() => document.documentElement.lang), 'ko');

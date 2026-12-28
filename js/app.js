@@ -10,7 +10,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v31'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v32'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -455,11 +455,11 @@ function todayView() {
   return `<div class="home"><header class="top"><div><p class="cap">${EN ? `${DAYS_LONG_EN[wd]}, ${fmtMD(d)}` : `${fmtMD(d)} ${DAYS[wd]}요일`}</p><h1>${tr('오늘')}</h1></div></header>
   ${motivationCard()}
   ${a ?`<section class="card resume"><div><b>${tr('진행 중인 운동')}</b><p class="mu">${esc(a.routineName)} · ${tr('{d}/{n}세트 · {c} 시작', { d: doneSets(a), n: totalSets(a), c: fmtClock(a.startedAt) })}</p></div><button class="btn primary" data-a="resume">${tr('이어하기')}</button></section>` : ''}
-  ${L.recoveryAdvice(S.sessions).map((r) => `<div class="advice ${r.level}"><b>${r.level === 'rest' ? tr('휴식 제안') : tr('디로드 제안')}</b><p>${esc(advMsg(r))}</p></div>`).join('')}
+  ${L.recoveryAdvice(S.sessions).map((r) => `<div class="advice ${r.level}"><b>${r.level === 'deload' ? termBtn('deload', tr('디로드 제안')) : tr('휴식 제안')}</b><p>${esc(advMsg(r))}</p></div>`).join('')}
   <section class="week">
     <div><span class="big">${week.length}</span><span class="mu">${tr('이번 주 운동')}</span></div>
     <div><span class="big">${wk.s}</span><span class="mu">${tr('완료 세트')}</span></div>
-    <div><span class="big">${fmtVol(wk.v)}</span><span class="mu">${tr('총 볼륨')}</span></div>
+    <div><span class="big">${fmtVol(wk.v)}</span>${termBtn('volume', tr('총 볼륨'), tr('총 볼륨'), 'mu')}</div>
   </section>
   <div class="seg place" role="group" aria-label="${tr('운동 장소')}">${[['gym', tr('헬스장')], ['home', tr('집')]].map(([k, n]) => `<button class="${place === k ? 'on' : ''}" data-a="setPlace" data-id="${k}" aria-pressed="${place === k}">${n}</button>`).join('')}</div>
   <h2>${tr('루틴 선택')}</h2>
@@ -470,6 +470,47 @@ function todayView() {
   ${a ? tr('<p class="mu small">진행 중인 운동을 끝내면 새 운동을 시작할 수 있습니다.</p>') : ''}
   ${last ? `<h2>${tr('최근 운동')}</h2><div class="list grp"><button class="row" data-a="openSession" data-id="${esc(last.id)}"><div><b>${esc(last.routineName)}</b><p class="mu">${fmtDate(last.startedAt)} · ${fmtVol(L.sessionStats(last, S.bodyLog).volume)}</p></div>${icon('chev')}</button></div>` : tr('<p class="empty">아직 기록이 없습니다. 루틴을 선택해 첫 운동을 시작하세요.<br>첫 운동에서는 중량을 직접 입력하고, 다음부터 지난 기록이 자동으로 채워집니다.</p>')}</div>`;
 }
+
+// ================= H6 glossary =================
+// Texts must match what the code really does: e1rm, setVolume, isCounted/isMain, afterSet, recoveryAdvice (spec §1).
+const TERMS = {
+  rir: { t: tr("RIR (여유 반복)"), p: [
+    tr("세트를 끝냈을 때 몇 회 더 할 수 있었는지예요. 2는 '2회쯤 더 할 수 있었다', 0은 '더는 못 했다'는 뜻이에요."),
+    tr("숫자가 미리 골라져 있으면 누르지 않아도 그 값이 기록돼요(보통 목표 RIR). 실제와 다르면 바꿔 주세요. 증량 제안을 켠 운동은 이 값을 봐요."),
+    tr("버티는 운동은 '몇 초 더 버틸 수 있었는지'를 느낌으로 골라 주세요. 세트 줄의 @2는 RIR 2예요."),
+  ] },
+  warmup: { t: tr("워밍업 세트 (W)"), p: [
+    tr("본 세트 전에 가볍게 몸을 푸는 세트예요. 운동 기록의 볼륨, 완료 세트 수, 신기록에는 들어가지 않아요. 운동 중 진행 표시(예: 1/6세트)에는 들어가요."),
+  ] },
+  drop: { t: tr("드롭 세트 (D)"), p: [
+    tr("앞 세트를 끝내고 무게를 낮춰 쉬지 않고 바로 이어서 하는 세트예요. 볼륨과 세트 수에는 들어가고, 신기록과 증량 제안에는 들어가지 않아요."),
+  ] },
+  failure: { t: tr("실패 세트 (F)"), p: [
+    tr("더는 못 할 때까지 하는 세트예요. RIR은 0으로 기록되고, 볼륨과 신기록에 모두 들어가요."),
+  ] },
+  superset: { t: tr("슈퍼세트"), p: [
+    tr("두 운동을 번갈아 하는 방법이에요. 첫 운동 세트 뒤에는 쉬지 않고 둘째 운동으로 넘어가고, 둘째 운동 뒤에 쉬어요."),
+  ] },
+  e1rm: { t: tr("추정 1RM"), p: [
+    tr("딱 한 번 들 수 있는 최대 무게를 계산으로 추정한 값이에요. 직접 들어 본 기록이 아니에요."),
+    tr("무게 × (1 + 반복 ÷ 30)으로 계산해요. 예: 60kg × 10회 → 80kg. 12회를 넘는 세트는 정확하지 않아 계산하지 않아요."),
+    tr("덤벨은 한 손 무게로, 맨몸 운동은 체중을 빼고 추가한 무게로만 계산해요. 추가한 무게가 없으면 표에는 '–'로 나오고 그래프에는 0으로 그려져요. 보조 무게를 쓰는 어시스트 머신에서는 맞지 않으니 참고하지 마세요."),
+  ] },
+  volume: { t: tr("볼륨"), p: [
+    tr("무게 × 반복을 모두 더한 값이에요. 60kg × 10회를 3세트 하면 1,800kg이에요."),
+    tr("덤벨처럼 한 손 무게로 적는 운동은 양손을 더해 2배로 세요. 맨몸 운동은 기록한 체중을 더해요. 시간·스프링 운동과 워밍업 세트는 들어가지 않아요. 보조 무게를 쓰는 어시스트 머신은 보조 무게로 계산되니 참고하지 마세요."),
+  ] },
+  deload: { t: tr("디로드"), p: [
+    tr("피로를 풀려고 며칠에서 한 주쯤 일부러 가볍게 하는 기간이에요. 평소보다 무게나 세트 수를 줄여요."),
+    tr("최근 피로·컨디션·만족도 기록이나 몇 주 연속으로 운동했는지를 보고 제안해요. 꼭 따라야 하는 건 아니에요."),
+  ] },
+};
+const termIds = (ids) => String(ids ?? '').split(',').filter((k) => Object.hasOwn(TERMS, k));
+/** A term on the page: the word itself is the button; opens the `term` sheet. `html` is trusted markup, `name` its plain text. */
+const termBtn = (ids, name, html = name, cls = '') => `<button class="tb ${cls}" data-a="term" data-id="${ids}" aria-label="${tr('{t} 설명', { t: name })}">${html}${icon('info')}</button>`;
+const termText = (id, head) => `${head ? `<h4>${TERMS[id].t}</h4>` : ''}${TERMS[id].p.map((x) => `<p>${x}</p>`).join('')}`;
+/** Inside a sheet: unfolds in place, because opening another sheet would drop what is typed. */
+const termTip = (sh, title, ids) => `<details class="tip" data-i="tip" ${sh.tip ? 'open' : ''}><summary>${icon('info')}<span>${title}</span></summary><div class="terms">${ids.map((id) => termText(id, ids.length > 1)).join('')}</div></details>`;
 
 // ================= Workout =================
 function workoutView() {
@@ -525,7 +566,7 @@ function addonButtons(s) {
 function guideHTML(e) {
   const rows = [[tr('기구 세팅'), guideText(e, 'setup')], [tr('올바른 자세'), guideText(e, 'form')], [tr('호흡'), guideText(e, 'breath')], [tr('반복 속도'), guideText(e, 'tempo')], [tr('자주 하는 실수'), guideText(e, 'mistakes')]].filter((r) => r[1]);
   const alts = (e.alts || []).map((id) => S.exercises[id]).filter(Boolean);
-  return `<dl class="guide">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}${alts.length ? `<dt>${tr('대체 운동')}</dt><dd>${alts.map((a) => esc(nm(a))).join(' · ')}</dd>` : ''}</dl>`;
+  return `${muscleFigure(e)}<dl class="guide">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}${alts.length ? `<dt>${tr('대체 운동')}</dt><dd>${alts.map((a) => esc(nm(a))).join(' · ')}</dd>` : ''}</dl>`;
 }
 
 // springs: the English dictionary maps the Korean counter 개 to nothing, so springs name their own unit (Codex H5-CR-14)
@@ -541,6 +582,8 @@ function setRow(ex, st, i, sel) {
     <span class="ck">${st.done ? (L.isPRSet(st) ? 'PR' : icon('check')) : ''}</span></button></div>`;
 }
 
+// the button sits inside the span: a button directly under .rir would take the first number's rounded corner (apple.css)
+const rirLab = () => `<span class="rirlab"><button class="tb" data-a="term" data-id="rir" aria-label="${tr('{t} 설명', { t: 'RIR' })}"><span>RIR${icon('info')}</span><small>${tr('여유 반복')}</small></button></span>`;
 function setPanel(ex, idx) {
   const st = ex.sets[idx];
   const step = ex.snap.inc;
@@ -562,7 +605,7 @@ function setPanel(ex, idx) {
     </div>
     ${time ? `<div id="holdBox">${holdHTML(ex, st)}</div>` : ''}
     ${ladderOf(ex) ? `<div class="ladder" id="ladder" role="listbox" aria-label="${tr('보유 덤벨 무게 선택')}">${[...new Set(ladderOf(ex))].sort((a, b) => a - b).map((w) => `<button class="chip ${st.weight === w ? 'on' : ''}" data-a="pickW" data-id="${esc(w)}" role="option" aria-selected="${st.weight === w}">${fmtNum(w)}</button>`).join('')}</div>` : ''}
-    ${st.type === 'failure' ? `<div class="rir"><span class="rirlab">RIR<small>${tr('여유 반복')}</small></span><span class="rirfail">${tr('실패 · RIR 0')}</span></div>` : `<div class="rir"><span class="rirlab">RIR<small>${tr('여유 반복')}</small></span>${[0, 1, 2, 3, 4].map((v) => `<button class="chip ${st.rir === v ? 'on' : ''}" data-a="setRir" data-id="${v}">${v === 4 ? '4+' : v}</button>`).join('')}</div>`}
+    ${st.type === 'failure' ? `<div class="rir">${rirLab()}<span class="rirfail">${tr('실패 · RIR 0')}</span></div>` : `<div class="rir">${rirLab()}${[0, 1, 2, 3, 4].map((v) => `<button class="chip ${st.rir === v ? 'on' : ''}" data-a="setRir" data-id="${v}">${v === 4 ? '4+' : v}</button>`).join('')}</div>`}
     ${st.done ? `<button class="btn big" data-a="uncomplete">${tr('완료 취소')}</button>` : `<div class="restrow"><span class="mu">${tr('이 세트 휴식')}</span><button class="chip" data-a="restAdj" data-id="-15" aria-label="${tr('휴식 15초 감소')}">−15</button><b>${esc(restFor(ex, st))}${tr('초')}</b><button class="chip" data-a="restAdj" data-id="15" aria-label="${tr('휴식 15초 증가')}">+15</button></div><button class="btn primary big" data-a="complete">${ex.link || active().exercises[active().exercises.indexOf(ex) - 1]?.link ? tr('세트 완료 · 슈퍼세트') : tr('세트 완료')}</button>`}
     </div>`;
 }
@@ -689,10 +732,11 @@ function sessionDetail() {
   const t = L.sessionStats(s, S.bodyLog);
   return `<header class="top"><button class="icon-btn" data-a="backHistory" aria-label="${tr('뒤로')}">${icon('back')}</button><h1>${esc(s.routineName)}</h1><button class="btn small danger" data-a="delSession" data-id="${esc(s.id)}">${tr('삭제')}</button></header>
   <p class="mu">${fmtDate(s.startedAt)} ${fmtClock(s.startedAt)} – ${s.endedAt == null ? '' : fmtClock(s.endedAt)}</p>
-  <section class="week"><div><span class="big">${Math.round(t.durationSec / 60)}${tr('분')}</span><span class="mu">${tr('운동 시간')}</span></div><div><span class="big">${t.sets}</span><span class="mu">${tr('완료 세트')}</span></div><div><span class="big">${fmtVol(t.volume)}</span><span class="mu">${tr('총 볼륨')}</span></div></section>
+  <section class="week"><div><span class="big">${Math.round(t.durationSec / 60)}${tr('분')}</span><span class="mu">${tr('운동 시간')}</span></div><div><span class="big">${t.sets}</span><span class="mu">${tr('완료 세트')}</span></div><div><span class="big">${fmtVol(t.volume)}</span>${termBtn('volume', tr('총 볼륨'), tr('총 볼륨'), 'mu')}</div></section>
   ${s.pre ? `<p class="mu small">${tr('운동 전 컨디션')} ${esc(s.pre.condition)}${tr('/5 · 피로도')} ${esc(s.pre.fatigue)}/5${s.timeLimit ? ` ${tr('· 시간 제한')} ${esc(s.timeLimit)}${tr('분')}` : ''}${s.post?.satisfaction ? ` ${tr('· 만족도')} ${esc(s.post.satisfaction)}/5` : ''}</p>` : ''}
   ${s.post?.note ? `<p class="note">${esc(s.post.note)}</p>` : ''}
   ${(s.pain || []).length ? `<div class="card warn"><b>${tr('통증/불편함')}</b>${s.pain.map((p) => `<p>${esc(p.part)} ${tr('· 강도')} ${esc(p.level)}/3${p.note ? ' · ' + esc(p.note) : ''}</p>`).join('')}</div>` : ''}
+  <button class="btn small tball" data-a="term" data-id="rir,e1rm,warmup,drop,failure">${tr('용어 설명')} ${icon('info')}</button>
   ${s.exercises.map((e) => `<section class="card"><h3>${snapName(e.snap)} <span class="tag">${tx(MODES[e.snap.mode])}</span></h3>${e.skipped ? tr('<p class="mu">건너뜀</p>') : setTable(e)}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}${e.formBreak ? tr('<p class="mu small">자세 흔들림 표시됨</p>') : ''}</section>`).join('')}`;
 }
 
@@ -785,11 +829,23 @@ const BODY = { // [muscle, box, single (centre, not mirrored)]
   back: [['후면삼각근', [20, 30, 13, 13, 6]], ['등', [34, 32, 15, 44, 6]], ['삼두', [19, 46, 9, 20, 4]], ['전완', [18, 70, 9, 26, 4]], ['둔근', [34, 94, 15, 18, 7]], ['햄스트링', [34, 114, 13, 32, 6]], ['종아리', [35, 150, 11, 32, 5]]],
 };
 const recLabel = (m, r) => `${tx(m)} ${r.pct}%`;
+const bodySil = () => `<g class="sil"><circle cx="50" cy="14" r="9"/>${BODY_SIL.flatMap((b) => [b, MIR(b)]).map((b) => `<path d="${RR(...b)}"/>`).join('')}</g>`;
+const musPaths = (b, single) => `<path d="${RR(...b)}"/>${single ? '' : `<path d="${RR(...MIR(b))}"/>`}`;
 function recFigure(v, rec) {
-  const sil = `<circle cx="50" cy="14" r="9"/>` + BODY_SIL.flatMap((b) => [b, MIR(b)]).map((b) => `<path d="${RR(...b)}"/>`).join('');
-  const mus = BODY[v].map(([m, b, single]) => `<g class="rm rb-${L.recoveryBand(rec[m].pct)}" data-a="recMuscle" data-id="${m}" data-v="${v}" role="button" tabindex="0" aria-pressed="${ui.recSel === m}" aria-label="${esc(recLabel(m, rec[m]))}"><path d="${RR(...b)}"/>${single ? '' : `<path d="${RR(...MIR(b))}"/>`}</g>`).join('');
+  const mus = BODY[v].map(([m, b, single]) => `<g class="rm rb-${L.recoveryBand(rec[m].pct)}" data-a="recMuscle" data-id="${m}" data-v="${v}" role="button" tabindex="0" aria-pressed="${ui.recSel === m}" aria-label="${esc(recLabel(m, rec[m]))}">${musPaths(b, single)}</g>`).join('');
   const name = v === 'front' ? tr('앞') : tr('뒤');
-  return `<figure><svg viewBox="0 0 100 192" role="group" aria-label="${tr('근육 회복 지도 ({v})', { v: name })}"><title>${tr('근육 회복 지도 ({v})', { v: name })}</title><g class="sil">${sil}</g>${mus}</svg><figcaption>${name}</figcaption></figure>`;
+  return `<figure><svg viewBox="0 0 100 192" role="group" aria-label="${tr('근육 회복 지도 ({v})', { v: name })}"><title>${tr('근육 회복 지도 ({v})', { v: name })}</title>${bodySil()}${mus}</svg><figcaption>${name}</figcaption></figure>`;
+}
+/** H6: the muscles one exercise uses, front and back, main ones solid and helpers light with an outline. Not tappable. */
+function muscleFigure(e) {
+  const w = L.muscleCredits(e); if (!w.size) return '';
+  const names = (credit) => [...w].filter(([, c]) => c === credit).map(([m]) => tx(m)).join(', ');
+  const fig = (v) => {
+    const on = BODY[v].filter(([m]) => w.has(m)), side = v === 'front' ? tr('앞') : tr('뒤');
+    return `<figure><svg viewBox="0 0 100 192" role="img" aria-label="${tr('쓰는 근육 ({v}): {m}', { v: side, m: on.map(([m]) => tx(m)).join(', ') || tr('없음') })}">${bodySil()}${on.map(([m, b, single]) => `<g class="mf${w.get(m) === 1 ? '' : ' sub'}" data-m="${m}">${musPaths(b, single)}</g>`).join('')}</svg><figcaption>${side}</figcaption></figure>`;
+  };
+  const leg = [[1, '', tr('주 근육')], [0.5, ' sub', tr('보조 근육')]].map(([c, cls, n]) => { const x = names(c); return x ? `<span><i class="${cls.trim()}"></i>${n}: ${x}</span>` : ''; }).join('');
+  return `<div class="mfig"><div class="mfigs">${fig('front')}${fig('back')}</div><p class="mleg">${leg}</p></div>`;
 }
 /** The line under the map for the selected muscle (spec "누르면"). */
 function recLine(rec, now = Date.now()) {
@@ -869,8 +925,8 @@ function progressView() {
   <div class="seg">${[['1m', tr('1개월')], ['3m', tr('3개월')], ['6m', tr('6개월')], ['all', tr('전체')]].map(([k, n]) => `<button class="${ui.period === k ? 'on' : ''}" data-a="period" data-id="${k}">${n}</button>`).join('')}</div>
   ${bodyCard()}
   ${recCard()}
-  <section class="week"><div><span class="big">${sessions.length}</span><span class="mu">${tr('운동 횟수')}</span></div><div><span class="big">${fmtVol(total.v)}</span><span class="mu">${tr('총 볼륨')}</span></div><div><span class="big">${Math.round(total.d / 60)}${tr('분')}</span><span class="mu">${tr('총 운동 시간')}</span></div></section>
-  ${exIds.length ? `<h2>${tr('운동별 추이')}</h2>
+  <section class="week"><div><span class="big">${sessions.length}</span><span class="mu">${tr('운동 횟수')}</span></div><div><span class="big">${fmtVol(total.v)}</span>${termBtn('volume', tr('총 볼륨'), tr('총 볼륨'), 'mu')}</div><div><span class="big">${Math.round(total.d / 60)}${tr('분')}</span><span class="mu">${tr('총 운동 시간')}</span></div></section>
+  ${exIds.length ? `<div class="h2r"><h2>${tr('운동별 추이')}</h2>${M.e1rm ? termBtn('e1rm,volume', `${tr('추정 1RM')} · ${tr('볼륨')}`) : ''}</div>
   <select data-c="progEx" aria-label="${tr('운동 선택')}">${exIds.map((id) => `<option value="${esc(id)}" ${id === ui.progEx ? 'selected' : ''}>${esc(label(id))}</option>`).join('')}</select>
   <div class="seg small">${Object.entries(M).map(([k, [n]]) => `<button class="${ui.metric === k ? 'on' : ''}" data-a="metric" data-id="${k}">${n}</button>`).join('')}</div>
   <section class="card">${lineChart(pts, ui.metric, M[ui.metric][1])}${best ? `<p class="mu small center">${bestLine}</p>` : ''}</section>
@@ -1000,9 +1056,12 @@ const SHEETS = {
     ${motivationSummary(s.id)}
     <p class="mu center">${Math.round(t.durationSec / 60)}${tr('분 · 기록이 저장되었습니다')}</p><button class="btn primary big" data-a="closeSheet">${tr('확인')}</button>`;
   },
-  exlist() {
+  term(sh) {
+    return `<h3>${sh.ids.length > 1 ? tr('용어 설명') : TERMS[sh.ids[0]].t}</h3><div class="terms">${sh.ids.map((id) => termText(id, sh.ids.length > 1)).join('')}</div><button class="btn big" data-a="closeSheet">${tr('확인')}</button>`;
+  },
+  exlist(sh) {
     const s = active();
-    return `<h3>${tr('운동 순서')}</h3><p class="mu small">${tr('↔ 버튼으로 바로 다음 운동과 슈퍼세트를 묶으면 두 운동을 번갈아 하고 휴식은 둘째 운동 뒤에만 시작해요.')}</p><div class="list" style="margin-top:10px">${s.exercises.map((e, i) => `<div class="row item"><div class="grow" data-a="jumpEx" data-id="${i}"><b>${i + 1}. ${snapName(e.snap)}</b><p class="mu small">${e.skipped ? tr('건너뜀') : tr('{d}/{n}세트', { d: e.sets.filter((x) => x.done).length, n: e.sets.length })}${e.link ? tr(' · 슈퍼세트 ↔ 다음') : ''}</p></div>
+    return `<h3>${tr('운동 순서')}</h3><p class="mu small">${tr('↔ 버튼으로 바로 다음 운동과 슈퍼세트를 묶으면 두 운동을 번갈아 하고 휴식은 둘째 운동 뒤에만 시작해요.')}</p>${termTip(sh, tr('슈퍼세트가 뭔가요?'), ['superset'])}<div class="list" style="margin-top:10px">${s.exercises.map((e, i) => `<div class="row item"><div class="grow" data-a="jumpEx" data-id="${i}"><b>${i + 1}. ${snapName(e.snap)}</b><p class="mu small">${e.skipped ? tr('건너뜀') : tr('{d}/{n}세트', { d: e.sets.filter((x) => x.done).length, n: e.sets.length })}${e.link ? tr(' · 슈퍼세트 ↔ 다음') : ''}</p></div>
       <div class="mv">${i < s.exercises.length - 1 ? `<button class="lk ${e.link ? 'on' : ''}" data-a="linkEx" data-id="${i}" aria-label="${tr('다음 운동과 슈퍼세트')}" aria-pressed="${!!e.link}">${icon('swap')}</button>` : ''}<button data-a="moveEx" data-id="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="${tr('위로')}">${icon('up')}</button><button data-a="moveEx" data-id="${i}" data-d="1" ${i === s.exercises.length - 1 ? 'disabled' : ''} aria-label="${tr('아래로')}">${icon('down')}</button></div></div>`).join('')}</div>
     <button class="btn big" data-a="addToSession">${icon('plus')} ${tr('운동 추가')}</button>${addonButtons(s)}`;
   },
@@ -1054,6 +1113,7 @@ const SHEETS = {
     <div class="grid2"><label class="field">${tr('세트 수')}<input id="fSets" inputmode="numeric" value="${it.sets}"></label><label class="field">${tr('휴식(초)')}<input id="fRest" inputmode="numeric" value="${it.rest}"></label>
     <label class="field">${tm ? tr('목표 최소(초)') : tr('반복 최소')}<input id="fMin" inputmode="numeric" value="${it.repMin}"></label><label class="field">${tm ? tr('목표 최대(초)') : tr('반복 최대')}<input id="fMax" inputmode="numeric" value="${it.repMax}"></label>
     <label class="field">${tr('목표 RIR')}<input id="fRir" inputmode="numeric" value="${esc(it.rir)}"></label></div>
+    ${termTip(sh, tr('RIR이 뭔가요?'), ['rir'])}
     <button class="btn primary big" data-a="saveItem">${tr('저장')}</button>
     <div class="tools"><button class="btn" data-a="replaceItem">${icon('swap')} ${tr('운동 교체')}</button>${e ? tr('<button class="btn" data-a="editExFromItem">운동 정보 편집</button>') : ''}</div>`;
   },
@@ -1072,6 +1132,7 @@ const SHEETS = {
     <div class="grid2"><label class="field">${tr('기본 세트')}<input id="xSets" inputmode="numeric" value="${esc(e.sets)}"></label><label class="field">${tr('휴식(초)')}<input id="xRest" inputmode="numeric" value="${esc(e.rest)}"></label>
     <label class="field">${tm ? tr('목표 최소(초)') : tr('반복 최소')}<input id="xMin" inputmode="numeric" value="${esc(e.repMin)}"></label><label class="field">${tm ? tr('목표 최대(초)') : tr('반복 최대')}<input id="xMax" inputmode="numeric" value="${esc(e.repMax)}"></label>
     <label class="field">${tr('목표 RIR')}<input id="xRir" inputmode="numeric" value="${esc(e.rir)}"></label>${nl ? `<input id="xInc" type="hidden" value="${esc(e.mode === 'spring' ? 1 : e.inc)}">` : `<label class="field">${tr('증량 단위(kg)')}<input id="xInc" inputmode="decimal" value="${esc(e.inc)}"></label>`}</div>
+    ${termTip(sh, tr('RIR이 뭔가요?'), ['rir'])}
     <label class="field">${tr('증량 제안 방식')}${sel('xRule', Object.entries(L.RULES).map(([k, v]) => [k, tx(v)]), L.ruleOf(e))}</label>
     ${[['xSetup', tr('기구 세팅 방법'), 'setup'], ['xForm', tr('올바른 자세'), 'form'], ['xBreath', tr('호흡법'), 'breath'], ['xTempo', tr('반복 속도'), 'tempo'], ['xMis', tr('자주 발생하는 실수'), 'mistakes']].map(([id, n, k]) => `<label class="field">${n}<textarea id="${id}" rows="2">${esc(guideText(e, k) || '')}</textarea></label>`).join('')}
     <label class="lab">${tr('대체 운동')}</label><div class="chips wrap">${(e.alts || []).map((id) => `<button type="button" class="chip on" data-a="rmAlt" data-id="${esc(id)}">${esc(S.exercises[id] ? nm(S.exercises[id]) : id)} ✕</button>`).join('')}<button type="button" class="chip" data-a="addAlt">${icon('plus')}</button></div>
@@ -1084,7 +1145,7 @@ const SHEETS = {
   setType(sh) {
     const t = typeTarget(), cur = t?.st.type;
     const opt = [['work', tr('일반'), ''], ['warmup', tr('워밍업'), 'W'], ['drop', tr('드롭'), 'D'], ['failure', tr('실패'), 'F']];
-    return `<h3>${tr('세트 종류')}</h3><div class="list grp">${opt.map(([k, n, l]) => `<button class="row ${cur === k ? 'on' : ''}" data-a="pickType" data-id="${k}" aria-pressed="${cur === k}"><b>${n}</b><span class="mu">${l}</span></button>`).join('')}</div>`;
+    return `<h3>${tr('세트 종류')}</h3><div class="list grp">${opt.map(([k, n, l]) => `<button class="row ${cur === k ? 'on' : ''}" data-a="pickType" data-id="${k}" aria-pressed="${cur === k}"><b>${n}</b><span class="mu">${l}</span></button>`).join('')}</div>${termTip(sh, tr('세트 종류 설명'), ['warmup', 'drop', 'failure'])}`;
   },
   confirm(sh) {
     return `<h3>${esc(sh.title)}</h3><p class="mu">${esc(sh.msg)}</p><button class="btn big ${sh.danger ? 'danger' : 'primary'}" data-a="confirmOk">${esc(sh.ok || tr('확인'))}</button><button class="btn big" data-a="closeSheet">${tr('취소')}</button>`;
@@ -1330,6 +1391,8 @@ const A = {
   openPlate: () => { ui.sheet = { type: 'plate' }; renderSheet(); },
   openTimer: () => { if (!timerOpenable()) return; ui.sheet = { type: 'timer' }; render(); },
   timerInfo: () => { ui.sheet = { type: 'info' }; renderSheet(); },
+  // H6: only the sheet is drawn, so typed values and scroll stay; the tapped word gets the focus back (see REV-F-002 below)
+  term: (id, el) => { const ids = termIds(id); if (!ids.length) return; ui.sheet = { type: 'term', ids }; renderSheet(); if (el) { opener = el; openerKey = `[data-a="term"][data-id="${CSS.escape(id)}"]`; } },
   // the tapped card is the opener even when the tap did not focus it (iPhone Safari), so closing returns focus there (REV-F-002)
   openRanks: (id, el) => { ui.sheet = { type: 'ranks' }; renderSheet(); opener = el; openerKey = '[data-a="openRanks"]';
     // open with the current rank (or the first goal) in the middle; scroll only the sheet, never the page behind
@@ -1561,11 +1624,11 @@ const NUMF = 'input[data-c=wInput], input[data-c=rInput]';
 document.addEventListener('focusin', (ev) => { const el = ev.target; if (el.matches?.(NUMF)) { el.dataset.fresh = '1'; setTimeout(() => { try { el.select(); } catch (_) {} }, 0); } });
 document.addEventListener('focusout', (ev) => { if (ev.target.matches?.(NUMF)) delete ev.target.dataset.fresh; });
 for (const t of ['mouseup', 'touchend', 'click']) document.addEventListener(t, (ev) => { const el = ev.target; if (el.matches?.(NUMF) && el.dataset.fresh) { if (t !== 'click') ev.preventDefault(); try { el.select(); } catch (_) {} if (t === 'click') delete el.dataset.fresh; } }, { capture: true, passive: false });
-document.addEventListener('toggle', (ev) => { if (ev.target.dataset?.i === 'guide') ui.guideOpen = ev.target.open; if (ev.target.dataset?.t === 'bwOpen') ui.bwOpen = ev.target.open; }, true); // H3-IR-12
+document.addEventListener('toggle', (ev) => { if (ev.target.dataset?.i === 'guide') ui.guideOpen = ev.target.open; if (ev.target.dataset?.t === 'bwOpen') ui.bwOpen = ev.target.open; if (ev.target.dataset?.i === 'tip' && ui.sheet) ui.sheet.tip = ev.target.open; }, true); // H3-IR-12
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Tab' && ui.sheet) { // keep Tab inside the open sheet
-    const f = [...$sheet.querySelectorAll('button:not([disabled]), input, textarea, select, [tabindex="0"]')].filter((e) => e.offsetParent !== null);
-    if (f.length) { const first = f[0], last = f[f.length - 1]; if (ev.shiftKey && (document.activeElement === first || !$sheet.contains(document.activeElement))) { ev.preventDefault(); last.focus(); } else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); } }
+    const f = [...$sheet.querySelectorAll('button:not([disabled]), input, textarea, select, summary, [tabindex="0"]')].filter((e) => e.offsetParent !== null);
+    if (f.length) { const first = f[0], last = f[f.length - 1]; if (ev.shiftKey && (document.activeElement === first || !f.includes(document.activeElement))) { ev.preventDefault(); last.focus(); } else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); } }
   }
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('[data-a="recMuscle"]')) { ev.preventDefault(); A.recMuscle(ev.target.dataset.id); } // H4-09
   if (ev.key === 'Escape' && ui.sheet) closeSheet(); if (ev.key === 'Enter' && ev.target.matches('input[data-c]')) ev.target.blur(); });
