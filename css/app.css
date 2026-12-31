@@ -482,10 +482,10 @@ main.pg select:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); } /* ev
 .rec figcaption { font-size: 12px; color: var(--mu); margin-top: 4px; }
 .rec .sil { fill: var(--line); pointer-events: none; }
 .rm { cursor: pointer; outline: none; }
-.rm path { stroke: var(--bg); stroke-width: .8; }
+.rm path { stroke: var(--bg); stroke-width: .8; vector-effect: non-scaling-stroke; }
 .rm.rb-bad { fill: var(--rec-bad); } .rm.rb-amber { fill: var(--rec-amber); } .rm.rb-ok { fill: var(--rec-ok); }
-.rm[aria-pressed="true"] path { stroke: var(--tx); stroke-width: 2.2; }
-.rm:focus-visible path { stroke: var(--tx); stroke-width: 2.2; stroke-dasharray: 3 2; }
+.rm[aria-pressed="true"] path { stroke: var(--tx); stroke-width: 1.4; } /* thinner: the recovery colour must stay visible on thin shapes */
+.rm:focus-visible path { stroke: var(--tx); stroke-width: 1.4; stroke-dasharray: 3 2; }
 .recline { margin: 12px 0 8px; font-size: 14px; text-align: center; min-height: 1.4em; }
 .recleg { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--mu); margin-bottom: 6px; }
 .recleg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
@@ -516,7 +516,12 @@ main.pg select:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); } /* ev
 /* ---- H6 muscles used (form guide). Not the recovery colours, and not tappable ---- */
 .mfigs { display: flex; justify-content: center; gap: 20px; } .mfig figure { margin: 0; flex: 1; max-width: 110px; text-align: center; }
 .mfig svg { width: 100%; height: auto; display: block; } .mfig .sil { fill: var(--line); } .mfig figcaption { font-size: 12px; color: var(--mu); margin-top: 4px; }
-.mf { fill: var(--amber); } .mf path { stroke: var(--s1); stroke-width: .8; } .mf.sub { fill-opacity: .35; } .mf.sub path { stroke: var(--amber); stroke-width: 1.6; }
+.mf { fill: var(--amber); } .mf path { stroke: var(--s1); stroke-width: .8; vector-effect: non-scaling-stroke; } .mf.sub { fill-opacity: .35; } .mf.sub path { stroke: var(--amber); stroke-width: 1.6; }
 .mleg { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 13px; margin: 8px 0 4px; }
 .mleg i { display: inline-block; position: relative; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--amber); overflow: hidden; }
 .mleg i.sub { background: none; border: 1.5px solid var(--amber); } .mleg i.sub::before { content: ""; position: absolute; inset: 0; background: var(--amber); opacity: .35; }
+/* ---- H7 start / end pictures: black line drawings, so always on white, in every theme ---- */
+.fimg { display: flex; gap: 8px; margin: 4px 0 12px; } .fimg[hidden] { display: none; }
+.fimg figure { margin: 0; flex: 1; min-width: 0; text-align: center; }
+.fimg img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 12px; }
+.fimg figcaption { font-size: 12px; color: var(--mu); margin-top: 4px; }

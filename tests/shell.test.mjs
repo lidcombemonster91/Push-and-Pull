@@ -42,7 +42,7 @@ test('the check notices a file left out of SHELL, a folder left out of the deplo
   const s = shellOf(sw), c = copiedOf(wf);
   assert.deepEqual(problems(s.filter((f) => f !== 'js/session.js'), c), ['not in SHELL: js/session.js']);
   assert.ok(problems(s, c.filter((f) => f !== 'fonts')).some((x) => x.startsWith('not deployed: fonts/')));
-  assert.deepEqual(problems(s, c, used(), [...folders(), 'img']), ['folder not deployed: img']);
+  assert.deepEqual(problems(s, c, used(), [...folders(), 'pics']), ['folder not deployed: pics']);
   assert.deepEqual(problems([...s, 'js/nope.js'], c), ['SHELL names a missing file: js/nope.js']);
 });
 test('BUILD (app.js) and VERSION (sw.js) are the same pp-v number', () => {
@@ -59,4 +59,21 @@ test('the syntax check notices a broken module', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-')); t.after(() => fs.rmSync(dir, { recursive: true }));
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(dir, 'x.js'), "import a from './a.js';\nexport const b = ;\n");
   assert.match(syntaxError(path.join(dir, 'x.js')), /SyntaxError/);
+});
+/** H7: the pictures are named only in strings, so nothing above sees them. */
+test('pose pictures: every listed file exists, is credited, stays small, and every default gym exercise has them', async () => {
+  const { FORM_IMG } = await import('../js/form-images.js'), { DEFAULT_EXERCISES, DEFAULT_ROUTINES } = await import('../js/data.js');
+  const listed = Object.values(FORM_IMG).flat(), there = fs.readdirSync(path.join(root, 'img/form')).filter((f) => f !== 'LICENSE.md').map((f) => 'img/form/' + f);
+  assert.deepEqual([...listed].sort(), there.sort());
+  const lic = read('img/form/LICENSE.md'); for (const f of there) assert.ok(lic.includes(`| ${f.slice(9)} |`), 'not credited: ' + f);
+  const bytes = there.reduce((n, f) => n + fs.statSync(path.join(root, f)).size, 0); assert.ok(bytes <= 3 * 1024 * 1024, `${bytes} bytes`);
+  const ids = new Set(DEFAULT_ROUTINES.filter((r) => r.place !== 'home').flatMap((r) => r.items.map((i) => i.exerciseId)));
+  assert.equal(ids.size, 22); // chest-supported-row is text only: no drawing with the chest on the pad yet
+  for (const id of ids) assert.equal(FORM_IMG[id]?.length, id === 'chest-supported-row' ? undefined : 2, id);
+  for (const id of Object.keys(FORM_IMG)) assert.ok(DEFAULT_EXERCISES.some((e) => e.id === id), id);
+});
+test('the new body shapes hold all 12 muscles', async () => {
+  const { BODY, BODY_SIL } = await import('../js/body-paths.js'), { MUSCLES } = await import('../js/data.js');
+  assert.deepEqual([...new Set([...BODY.front, ...BODY.back].map(([m]) => m))].sort(), [...MUSCLES].sort());
+  for (const v of ['front', 'back']) { assert.ok(BODY_SIL[v].startsWith('M')); for (const [m, d] of BODY[v]) assert.ok(d.length && d.every((x) => x.startsWith('M')), v + m); }
 });

@@ -38,8 +38,8 @@ const setHidden = (p, h) => p.evaluate((h) => {
 {
   const { ctx, p, A } = await open();
   await A('tab', 'progress');
-  assert.equal(await p.locator('#recCard [data-a="recMuscle"]').count(), 14); // 12 muscles, forearms and calves on both views
-  assert.equal(await p.locator('#recCard .rm.rb-ok').count(), 14);
+  assert.equal(await p.locator('#recCard [data-a="recMuscle"]').count(), 17); // 12 muscles; shoulders, triceps, abs, forearms and calves on both views
+  assert.equal(await p.locator('#recCard .rm.rb-ok').count(), 17);
   assert.match(await p.textContent('#recCard'), /운동을 마치면 근육별 회복 정도가 표시됩니다/);
   assert.equal(await line(p), '근육을 누르면 자세히 볼 수 있어요');
   const order = await p.evaluate(() => [...document.querySelectorAll('main h2')].map((h) => h.textContent));

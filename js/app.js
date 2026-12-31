@@ -1,6 +1,8 @@
 import { S, uid, load, save, status, setErrorHandler, timer, exportJSON, importJSON, resetAll, restoreDefaults, storageUse, restoreCopy, NO_COPY } from './store.js';
 import * as L from './logic.js';
 import * as R from './session.js';
+import { BODY, BODY_SIL, BODY_VIEW } from './body-paths.js';
+import { FORM_IMG } from './form-images.js';
 import { MUSCLES, EQUIPMENT } from './data.js';
 import { icon } from './icons.js';
 import { tr, tx, getLang, MONTHS_EN, guideText } from './i18n.js';
@@ -10,7 +12,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v34'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v35'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -580,10 +582,16 @@ function workoutView() {
 function addonButtons(s) {
   return addons(sessPlace(s)).filter((id) => !(s.addons || []).includes(id)).map((id) => `<button class="btn big" data-a="addAddon" data-id="${esc(id)}">${icon('plus')} ${tr('{n} 세션 추가', { n: esc(S.routines[id].name) })}</button>`).join('');
 }
+/** H7: start and end pictures, built-in exercises only. Lazy: nothing is fetched before the guide is opened. */
+function formFigure(e) {
+  const f = !e.custom && Object.hasOwn(FORM_IMG, e.id) && FORM_IMG[e.id];
+  if (!f) return '';
+  return `<div class="fimg">${f.map((src, i) => `<figure><img src="${src}" loading="lazy" alt="${esc(tr(i ? '{n} 끝 자세' : '{n} 시작 자세', { n: nm(e) }))}"><figcaption>${i ? tr('끝') : tr('시작')}</figcaption></figure>`).join('')}</div>`;
+}
 function guideHTML(e) {
   const rows = [[tr('기구 세팅'), guideText(e, 'setup')], [tr('올바른 자세'), guideText(e, 'form')], [tr('호흡'), guideText(e, 'breath')], [tr('반복 속도'), guideText(e, 'tempo')], [tr('자주 하는 실수'), guideText(e, 'mistakes')]].filter((r) => r[1]);
   const alts = (e.alts || []).map((id) => S.exercises[id]).filter(Boolean);
-  return `${muscleFigure(e)}<dl class="guide">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}${alts.length ? `<dt>${tr('대체 운동')}</dt><dd>${alts.map((a) => esc(nm(a))).join(' · ')}</dd>` : ''}</dl>`;
+  return `${formFigure(e)}${muscleFigure(e)}<dl class="guide">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}${alts.length ? `<dt>${tr('대체 운동')}</dt><dd>${alts.map((a) => esc(nm(a))).join(' · ')}</dd>` : ''}</dl>`;
 }
 
 // springs: the English dictionary maps the Korean counter 개 to nothing, so springs name their own unit (Codex H5-CR-14)
@@ -838,21 +846,14 @@ function lineChart(pts, key, unit) {
   <text x="${P}" y="${H - 4}" class="ax">${md(t0)}</text><text x="${W - 8}" y="${H - 4}" class="ax" text-anchor="end">${md(t1)}</text></svg><p class="mu small center">${tr('단위:')} ${unit}</p>`;
 }
 // ================= H4 muscle recovery map =================
-// Simple hand-drawn body: rounded boxes in a 100 × 192 box. Each muscle is one <g> per view (left + right paths inside).
-const RR = (x, y, w, h, r) => `M${x + r},${y}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 -${r},${r}h-${w - 2 * r}a${r},${r} 0 0 1 -${r},-${r}v-${h - 2 * r}a${r},${r} 0 0 1 ${r},-${r}z`;
-const MIR = ([x, y, w, h, r]) => [100 - x - w, y, w, h, r];
-const BODY_SIL = [[30, 28, 40, 70, 10], [17, 32, 13, 68, 6], [33, 96, 15, 92, 7]];
-const BODY = { // [muscle, box, single (centre, not mirrored)]
-  front: [['어깨', [20, 30, 13, 13, 6]], ['가슴', [34, 34, 15, 17, 5]], ['이두', [19, 46, 9, 20, 4]], ['전완', [18, 70, 9, 26, 4]], ['복근', [42, 54, 16, 38, 5], 1], ['대퇴사두', [34, 100, 13, 42, 6]], ['종아리', [35, 150, 11, 32, 5]]],
-  back: [['후면삼각근', [20, 30, 13, 13, 6]], ['등', [34, 32, 15, 44, 6]], ['삼두', [19, 46, 9, 20, 4]], ['전완', [18, 70, 9, 26, 4]], ['둔근', [34, 94, 15, 18, 7]], ['햄스트링', [34, 114, 13, 32, 6]], ['종아리', [35, 150, 11, 32, 5]]],
-};
+// Body shapes: js/body-paths.js. Each muscle is one <g> per view (its paths inside).
 const recLabel = (m, r) => `${tx(m)} ${r.pct}%`;
-const bodySil = () => `<g class="sil"><circle cx="50" cy="14" r="9"/>${BODY_SIL.flatMap((b) => [b, MIR(b)]).map((b) => `<path d="${RR(...b)}"/>`).join('')}</g>`;
-const musPaths = (b, single) => `<path d="${RR(...b)}"/>${single ? '' : `<path d="${RR(...MIR(b))}"/>`}`;
+const bodySil = (v) => `<path class="sil" d="${BODY_SIL[v]}"/>`;
+const musPaths = (ds) => ds.map((d) => `<path d="${d}"/>`).join('');
 function recFigure(v, rec) {
-  const mus = BODY[v].map(([m, b, single]) => `<g class="rm rb-${L.recoveryBand(rec[m].pct)}" data-a="recMuscle" data-id="${m}" data-v="${v}" role="button" tabindex="0" aria-pressed="${ui.recSel === m}" aria-label="${esc(recLabel(m, rec[m]))}">${musPaths(b, single)}</g>`).join('');
+  const mus = BODY[v].map(([m, ds]) => `<g class="rm rb-${L.recoveryBand(rec[m].pct)}" data-a="recMuscle" data-id="${m}" data-v="${v}" role="button" tabindex="0" aria-pressed="${ui.recSel === m}" aria-label="${esc(recLabel(m, rec[m]))}">${musPaths(ds)}</g>`).join('');
   const name = v === 'front' ? tr('앞') : tr('뒤');
-  return `<figure><svg viewBox="0 0 100 192" role="group" aria-label="${tr('근육 회복 지도 ({v})', { v: name })}"><title>${tr('근육 회복 지도 ({v})', { v: name })}</title>${bodySil()}${mus}</svg><figcaption>${name}</figcaption></figure>`;
+  return `<figure><svg viewBox="${BODY_VIEW}" role="group" aria-label="${tr('근육 회복 지도 ({v})', { v: name })}"><title>${tr('근육 회복 지도 ({v})', { v: name })}</title>${bodySil(v)}${mus}</svg><figcaption>${name}</figcaption></figure>`;
 }
 /** H6: the muscles one exercise uses, front and back, main ones solid and helpers light with an outline. Not tappable. */
 function muscleFigure(e) {
@@ -860,7 +861,7 @@ function muscleFigure(e) {
   const names = (credit) => [...w].filter(([, c]) => c === credit).map(([m]) => tx(m)).join(', ');
   const fig = (v) => {
     const on = BODY[v].filter(([m]) => w.has(m)), side = v === 'front' ? tr('앞') : tr('뒤');
-    return `<figure><svg viewBox="0 0 100 192" role="img" aria-label="${tr('쓰는 근육 ({v}): {m}', { v: side, m: on.map(([m]) => tx(m)).join(', ') || tr('없음') })}">${bodySil()}${on.map(([m, b, single]) => `<g class="mf${w.get(m) === 1 ? '' : ' sub'}" data-m="${m}">${musPaths(b, single)}</g>`).join('')}</svg><figcaption>${side}</figcaption></figure>`;
+    return `<figure><svg viewBox="${BODY_VIEW}" role="img" aria-label="${tr('쓰는 근육 ({v}): {m}', { v: side, m: on.map(([m]) => tx(m)).join(', ') || tr('없음') })}">${bodySil(v)}${on.map(([m, ds]) => `<g class="mf${w.get(m) === 1 ? '' : ' sub'}" data-m="${m}">${musPaths(ds)}</g>`).join('')}</svg><figcaption>${side}</figcaption></figure>`;
   };
   const leg = [[1, '', tr('주 근육')], [0.5, ' sub', tr('보조 근육')]].map(([c, cls, n]) => { const x = names(c); return x ? `<span><i class="${cls.trim()}"></i>${n}: ${x}</span>` : ''; }).join('');
   return `<div class="mfig"><div class="mfigs">${fig('front')}${fig('back')}</div><p class="mleg">${leg}</p></div>`;
@@ -989,6 +990,7 @@ function settingsView() {
   <p class="mu small pad" id="persist">${tr('저장소: 상태 확인 중…')}</p>${((n) => (n == null ? '' : `<p class="mu small pad" id="usage">${tr('저장 공간: 약 {n}% 사용 (5MB 기준 추정)', { n })}</p>`))(storageUse())}
   <h2>${tr('앱 버전')}</h2>
   <div class="list grp"><button class="row" data-a="checkUpdate"><div><b>${tr('업데이트 확인')}</b><p class="mu small">${tr('현재 {v} · 새 버전이 있으면 바로 적용 (운동 기록은 그대로)', { v: BUILD })}</p></div>${icon('reset')}</button></div>
+  <p class="mu small pad" id="credits">${tr('자세 그림')}: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a> (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>), ${tr('일부 수정')} · ${tr('근육 그림')}: <a href="https://github.com/Jsplice/MuscleMap" target="_blank" rel="noopener">MuscleMap</a> (MIT)</p>
   <p class="mu small pad" id="build">${tr('Push &amp; Pull v1 · kg 단위')} · ${BUILD}</p>`;
 }
 function toggle(k, label, note) {
@@ -1145,6 +1147,7 @@ const SHEETS = {
     const sel = (id, opts, v, c) => `<select id="${id}"${c ? ` data-c="${c}"` : ''}>${opts.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
     const mus = (id, arr) => `<div class="chips wrap" id="${id}">${MUSCLES.map((m) => `<button type="button" class="chip ${arr.includes(m) ? 'on' : ''}" data-a="togMuscle" data-id="${id}" data-m="${m}">${tx(m)}</button>`).join('')}</div>`;
     return `<h3>${e.isNew ? tr('새 운동') : tr('운동 정보')}</h3>
+    ${!e.isNew && S.exercises[e.id] ? `<details class="acc" data-i="libguide" ${sh.guide ? 'open' : ''}><summary>${tr('자세 가이드')}</summary>${guideHTML(S.exercises[e.id])}</details>` : ''}
     <label class="field">${tr('한글 이름')}<input id="xKo" value="${esc(e.ko)}" maxlength="40"></label><label class="field">${tr('영문 이름')}<input id="xName" value="${esc(e.name)}" maxlength="50"></label>
     <div class="grid2"><label class="field">${tr('기구')}${sel('xEq', EQUIPMENT.map((q) => [q, tx(q)]), e.equipment)}</label><label class="field">${tr('중량 기준')}${sel('xMode', Object.entries(MODES).map(([k, v]) => [k, tx(v)]), e.mode, 'xMode')}</label></div>
     <label class="lab">${tr('주요 근육')}</label>${mus('xP', e.primary)}<label class="lab">${tr('보조 근육')}</label>${mus('xS', e.secondary)}
@@ -1655,7 +1658,9 @@ const NUMF = 'input[data-c=wInput], input[data-c=rInput]';
 document.addEventListener('focusin', (ev) => { const el = ev.target; if (el.matches?.(NUMF)) { el.dataset.fresh = '1'; setTimeout(() => { try { el.select(); } catch (_) {} }, 0); } });
 document.addEventListener('focusout', (ev) => { if (ev.target.matches?.(NUMF)) delete ev.target.dataset.fresh; });
 for (const t of ['mouseup', 'touchend', 'click']) document.addEventListener(t, (ev) => { const el = ev.target; if (el.matches?.(NUMF) && el.dataset.fresh) { if (t !== 'click') ev.preventDefault(); try { el.select(); } catch (_) {} if (t === 'click') delete el.dataset.fresh; } }, { capture: true, passive: false });
-document.addEventListener('toggle', (ev) => { if (ev.target.dataset?.i === 'guide') ui.guideOpen = ev.target.open; if (ev.target.dataset?.t === 'bwOpen') ui.bwOpen = ev.target.open; if (ev.target.dataset?.i === 'tip' && ui.sheet) ui.sheet.tip = ev.target.open; }, true); // H3-IR-12
+document.addEventListener('toggle', (ev) => { if (ev.target.dataset?.i === 'guide') ui.guideOpen = ev.target.open; if (ev.target.dataset?.i === 'libguide' && ui.sheet) ui.sheet.guide = ev.target.open; if (ev.target.dataset?.t === 'bwOpen') ui.bwOpen = ev.target.open; if (ev.target.dataset?.i === 'tip' && ui.sheet) ui.sheet.tip = ev.target.open; }, true); // H3-IR-12
+// a picture that can't be loaded hides the picture row; the text stays ('error' does not bubble, so capture)
+document.addEventListener('error', (ev) => { const box = ev.target.closest?.('.fimg'); if (box) box.hidden = true; }, true);
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Tab' && ui.sheet) { // keep Tab inside the open sheet
     const f = [...$sheet.querySelectorAll('button:not([disabled]), input, textarea, select, summary, [tabindex="0"]')].filter((e) => e.offsetParent !== null);
@@ -1721,5 +1726,7 @@ if ('serviceWorker' in navigator) {
     if (typing) document.addEventListener('focusout', () => location.reload(), { once: true }); else location.reload();
   });
   navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => {});
+  // the worker stores the pose pictures for the gym; it takes the list even before it controls this first visit (H7)
+  navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ img: Object.values(FORM_IMG).flat() })).catch(() => {});
 }
 window.__pp = { S, ui, A, render, L }; // test hook

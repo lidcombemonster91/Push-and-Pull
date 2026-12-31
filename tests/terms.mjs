@@ -1,5 +1,4 @@
 // H6 glossary + muscle figure (spec: docs/superpowers/specs/2026-12-28-h6-glossary-muscle-figure-design.md, §5).
-// tests/fixtures/recfig-v31.json is the recovery map's HTML taken from pp-v31, before recFigure was split up.
 import { createRequire } from 'node:module'; import assert from 'node:assert/strict'; import fs from 'node:fs';
 import { serve } from './serve.mjs'; import * as L from '../js/logic.js';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -159,13 +158,14 @@ const noSideScroll = (p, where) => p.evaluate(() => [document.documentElement, d
   };
   await start('r-push');
   let r = await show(['가슴'], ['어깨', '삼두']);
-  assert.deepEqual(r, { figs: ['어깨- 가슴+', '삼두-'], labels: ['쓰는 근육 (앞): 어깨, 가슴', '쓰는 근육 (뒤): 삼두'], leg: ['주 근육: 가슴', '보조 근육: 어깨, 삼두'], tap: 0 });
+  assert.deepEqual(r, { figs: ['어깨- 가슴+ 삼두-', '어깨- 삼두-'], labels: ['쓰는 근육 (앞): 어깨, 가슴, 삼두', '쓰는 근육 (뒤): 어깨, 삼두'], leg: ['주 근육: 가슴', '보조 근육: 어깨, 삼두'], tap: 0 });
   r = await show(['전완', '종아리'], []); assert.deepEqual(r.figs, ['전완+ 종아리+', '전완+ 종아리+']); assert.deepEqual(r.leg, ['주 근육: 전완, 종아리']);
-  r = await show(['가슴'], ['가슴', '복근']); assert.deepEqual(r.figs, ['가슴+ 복근-', '']); assert.equal(r.labels[1], '쓰는 근육 (뒤): 없음');
+  r = await show(['가슴'], ['가슴', '복근']); assert.deepEqual(r.figs, ['가슴+ 복근-', '복근-']); assert.equal(r.labels[1], '쓰는 근육 (뒤): 복근');
+  r = await show(['가슴'], []); assert.equal(r.labels[1], '쓰는 근육 (뒤): 없음');
   for (const [a, c] of [[[], []], [['없는근육', 3, null], 'x'], [null, undefined], [{}, 5]]) assert.equal(await show(a, c), null, JSON.stringify([a, c]));
   ok('figure: main and helper muscles on the right sides, both-side muscles twice, main wins over helper, odd values draw nothing');
   await show(['가슴'], ['어깨']);
-  const first = await p.evaluate(() => document.querySelector('[data-i=guide] summary').nextElementSibling.className); assert.equal(first, 'mfig');
+  assert.deepEqual(await p.evaluate(() => [...document.querySelector('[data-i=guide] summary').parentElement.children].slice(1).map((e) => e.className)), ['fimg', 'mfig', 'guide']);
   for (const t of THEMES) {
     await p.evaluate((t) => { window.__pp.S.settings.theme = t; window.__pp.render(); }, t);
     await p.waitForFunction((t) => document.documentElement.dataset.theme === t, t); await p.waitForTimeout(100);
@@ -203,18 +203,22 @@ ok('Korean/English × 320/351/375/390px × 4 themes: summary numbers line up and
   ok('examples in the texts match e1rm and setVolume');
 }
 
-// ---- 16. recovery map unchanged
-{
-  const want = JSON.parse(fs.readFileSync(new URL('./fixtures/recfig-v31.json', import.meta.url)));
-  for (const locale of Object.keys(want)) {
-    const { ctx, p, A, seed } = await open({ locale });
-    const s = (id, t, m) => ({ ...sess(id, t, m, 4) });
-    await seed(push, [s('c1', NOW - HR, ['가슴']), s('c2', NOW - 35 * HR, ['등', '전완'])]);
-    await A('tab', 'progress'); await p.click('#recCard [data-id="가슴"] path');
-    assert.equal(await p.innerHTML('#recCard .recfig'), want[locale]); await ctx.close();
-  }
-  ok('recovery map HTML is identical to pp-v31');
+// ---- 16. recovery map: the new shapes (pp-v35) keep names, colours and selection on both views
+for (const locale of ['ko-KR', 'en-US']) {
+  const { ctx, p, A, seed } = await open({ locale });
+  const s = (id, t, m) => ({ ...sess(id, t, m, 4) });
+  await seed(push, [s('c1', NOW - HR, ['가슴']), s('c2', NOW - 35 * HR, ['등', '전완'])]);
+  await A('tab', 'progress'); await p.click('#recCard [data-id="가슴"] path');
+  const got = await p.$$eval('#recCard [data-a=recMuscle]', (els) => els.map((e) => ({ k: e.dataset.v + ':' + e.dataset.id, name: e.getAttribute('aria-label'), band: e.getAttribute('class'), on: e.getAttribute('aria-pressed') })));
+  assert.deepEqual(got.map((g) => g.k), ['front:어깨', 'front:가슴', 'front:이두', 'front:삼두', 'front:전완', 'front:복근', 'front:대퇴사두', 'front:종아리',
+    'back:어깨', 'back:후면삼각근', 'back:등', 'back:삼두', 'back:전완', 'back:복근', 'back:둔근', 'back:햄스트링', 'back:종아리']);
+  const chest = got.find((g) => g.k === 'front:가슴'); assert.equal(chest.on, 'true'); assert.equal(chest.band, 'rm rb-bad');
+  assert.match(chest.name, locale === 'ko-KR' ? /^가슴 \d+%$/ : /^Chest \d+%$/); assert.equal(got.filter((g) => g.on === 'true').length, 1);
+  await p.press('#recCard [data-v=back][data-id="어깨"]', 'Enter'); // a bent shape: the middle of its box lies on its neighbour
+  assert.deepEqual(await p.$$eval('#recCard [aria-pressed=true]', (els) => els.map((e) => e.dataset.v)), ['front', 'back']);
+  await ctx.close();
 }
+ok('recovery map: 17 muscle areas, translated names, recovery colours, selection shows on both views');
 
 await b.close(); srv.close();
 console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : '  ✓ no page errors'); process.exit(errs.length ? 1 : 0);
