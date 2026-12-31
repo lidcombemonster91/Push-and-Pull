@@ -244,8 +244,9 @@ fs.writeFileSync(path.join(TMP, 'bad2.json'), 'not json'); await page.setInputFi
 
 // ---- corrupted storage doesn't crash, original preserved
 await page.evaluate(() => localStorage.setItem('pp:v1', '{broken'));
-await page.reload(); await page.waitForSelector('nav');
-assert.ok(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('pp:v1:corrupt')))); ok('corrupt storage: app starts fresh, raw data preserved');
+await page.reload(); await page.waitForSelector('[data-a=exportRaw]');
+assert.equal(await page.evaluate(() => localStorage.getItem('pp:v1')), '{broken'); ok('corrupt storage: raw data untouched, export screen only');
+await page.evaluate(() => localStorage.removeItem('pp:v1')); await page.reload(); await page.waitForSelector('nav');
 
 // ---- offline
 await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await page.waitForTimeout(500);

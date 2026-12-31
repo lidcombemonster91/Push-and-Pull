@@ -1,4 +1,4 @@
-import { S, uid, load, save, status, setErrorHandler, timer, exportJSON, importJSON, resetAll, restoreDefaults, storageUse } from './store.js';
+import { S, uid, load, save, status, setErrorHandler, timer, exportJSON, importJSON, resetAll, restoreDefaults, storageUse, restoreCopy, NO_COPY } from './store.js';
 import * as L from './logic.js';
 import * as R from './session.js';
 import { MUSCLES, EQUIPMENT } from './data.js';
@@ -10,7 +10,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v33'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v34'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -386,7 +386,14 @@ function holdRedraw() {
 // 600 s reached: store it and stop, without a full render that would rebuild an open finish sheet (Codex H5-CR-09)
 function holdCap() { const h = holdTarget(); if (h) { h.st.reps = L.TIME_MAX; h.st.touched = true; save(); } ui.hold = null; holdRedraw(); }
 
+/** The saved data could not be read: show nothing but a way to take it out. */
+function lockedView() {
+  ui.sheet = null; ui.inWorkout = false; $sheet.innerHTML = '';
+  $app.innerHTML = `<main class="pg"><div class="advice"><b>${tr('저장된 데이터를 읽지 못했어요')}</b><p>${tr('기록은 지우거나 덮어쓰지 않고 그대로 두었어요. 원본을 파일로 내보내 보관해 주세요. 읽지 못하는 동안에는 앱을 쓸 수 없어요.')}</p></div>
+    <button class="btn primary big" data-a="exportRaw">${tr('원본 파일로 내보내기')}</button></main>`;
+}
 function render() {
+  if (status.locked != null) return lockedView();
   applyTheme();
   if (ui.hold && !holdTarget()) ui.hold = null;
   const sc = document.querySelector('main')?.scrollTop || 0;
@@ -653,6 +660,7 @@ function timerFullHTML() {
 }
 let lastShown = null;
 function tick(force) {
+  if (status.locked != null) return;
   const el = document.getElementById('tleft');
   const t = S.timer;
   const el2 = document.getElementById('elapsed');
@@ -973,6 +981,7 @@ function settingsView() {
   <p class="mu small pad">${tr('운동')} ${nS}${tr('회 · 이 기기의 브라우저에만 저장됩니다. 기기 변경·브라우저 데이터 삭제 전에 꼭 백업하세요.')}</p>
   <div class="list grp"><button class="row" data-a="exportJson"><div><b>${tr('JSON 백업 내보내기')}</b><p class="mu small">${tr('모든 데이터 (복원 가능)')}</p></div>${icon('chev')}</button>
     <button class="row" data-a="importPick"><div><b>${tr('JSON 백업 복원')}</b><p class="mu small">${tr('현재 데이터를 백업 파일로 교체')}</p></div>${icon('chev')}</button>
+    ${((c) => (c ? `<button class="row" data-a="exportBefore"><div><b>${tr('복원 전 기록 내보내기')}</b><p class="mu small">${tr('이전에 복원할 때 남긴 데이터')}${c.at ? ' · ' + fmtMD(new Date(c.at)) : ''}</p></div>${icon('chev')}</button>` : ''))(restoreCopy())}
     <button class="row" data-a="exportCsv"><div><b>${tr('CSV 기록 내보내기')}</b><p class="mu small">${tr('세트 단위, Excel/Numbers에서 열기')}</p></div>${icon('chev')}</button>
     <button class="row" data-a="restoreDef"><div><b>${tr('기본 운동/루틴 복원')}</b><p class="mu small">${tr('삭제한 기본 항목만 다시 추가 (수정한 항목은 유지)')}</p></div>${icon('chev')}</button>
     <button class="row danger" data-a="resetAll"><div><b>${tr('모든 데이터 초기화')}</b></div>${icon('chev')}</button></div>
@@ -1531,6 +1540,8 @@ const A = {
   },
   exportJson: () => download(exportJSON(), `push-and-pull-backup-${ymd(Date.now())}.json`, 'application/json'),
   exportCsv: () => { if (!finished().length) return toast(tr('내보낼 운동 기록이 없습니다'), 'bad'); download(L.toCSV(S.sessions, S.bodyLog), `push-and-pull-${ymd(Date.now())}.csv`, 'text/csv;charset=utf-8'); },
+  exportRaw: () => download(status.locked, `push-and-pull-original-${ymd(Date.now())}.json`, 'application/json'),
+  exportBefore: () => { const c = restoreCopy(); if (c) download(c.json, `push-and-pull-before-restore-${ymd(Date.now())}.json`, 'application/json'); },
   importPick: () => document.getElementById('file').click(),
   restoreDef: () => { const n = restoreDefaults(); toast(n ? `${tr('기본 항목')} ${n}${tr('개를 복원했습니다')}` : tr('복원할 기본 항목이 없습니다')); render(); },
   resetAll: () => confirmSheet(tr('모든 데이터를 초기화할까요?'), tr('운동 기록, 루틴, 설정이 모두 삭제됩니다. 먼저 JSON 백업을 권장합니다.'), tr('다음'), () => confirmSheet(tr('정말 삭제할까요?'), tr('이 작업은 되돌릴 수 없습니다.'), tr('모두 삭제'), () => { ui.sheet = null; const r = resetAll(); if (!r) { render(); return; } ui.inWorkout = false; ui.tab = 'today'; render(); if (r.leftover) toast(tr('초기화했지만 이전 데이터 복사본을 다 지우지 못했어요. 한 번 더 초기화해 보세요.'), 'bad'); else toast(tr('초기화했습니다')); })),
@@ -1615,6 +1626,12 @@ document.addEventListener('change', (ev) => {
   else if (c === 'sPlates') { const p = el.value.split(/[,\s]+/).map(num).filter((n) => n > 0); if (p.length) S.settings.plates = [...new Set(p)].sort((a, b) => b - a); else toast(tr('플레이트 무게를 입력하세요'), 'bad'); save(); render(); }
   if (el.id === 'file') return;
 });
+function restoreBackup(text, withoutCopy = false) {
+  const e = importJSON(text, withoutCopy);
+  if (e === NO_COPY) return confirmSheet(tr('지금 기록의 복사본을 남길 수 없어요'), tr('저장 공간이 부족해요. 그대로 복원하면 지금 기록은 되돌릴 수 없어요. 취소하고 JSON 백업을 먼저 내보내는 것을 권장해요.'), tr('그래도 복원'), () => restoreBackup(text, true));
+  if (e) return toast(tr(e), 'bad');
+  ui.sheet = null; ui.inWorkout = !!active(); ui.tab = 'today'; render(); toast(tr('복원했습니다'));
+}
 document.addEventListener('change', async (ev) => {
   if (ev.target.id !== 'file') return;
   const f = ev.target.files[0]; ev.target.value = '';
@@ -1624,7 +1641,7 @@ document.addEventListener('change', async (ev) => {
   let o; try { o = JSON.parse(text); } catch { return toast(tr('JSON 파일을 읽을 수 없습니다'), 'bad'); }
   const err = L.validateBackup(o); if (err) return toast(tr(err), 'bad');
   const n = o.data.sessions.filter((s) => s.status === 'done').length;
-  confirmSheet(tr('백업으로 복원할까요?'), tr('백업 파일: 운동 {n}회, 루틴 {r}개. 현재 데이터는 교체됩니다.', { n, r: Object.keys(o.data.routines).length }), tr('복원'), () => { const e = importJSON(text); if (e) return toast(tr(e), 'bad'); ui.sheet = null; ui.inWorkout = !!active(); ui.tab = 'today'; render(); toast(tr('복원했습니다')); });
+  confirmSheet(tr('백업으로 복원할까요?'), tr('백업 파일: 운동 {n}회, 루틴 {r}개. 현재 데이터는 교체됩니다.', { n, r: Object.keys(o.data.routines).length }), tr('복원'), () => restoreBackup(text));
 });
 document.addEventListener('input', (ev) => {
   const el = ev.target, i = el.dataset.i;
@@ -1672,9 +1689,10 @@ $sheet.addEventListener('touchcancel', dragCancel);
 window.addEventListener('storage', (ev) => {
   if (ev.key !== 'pp:v1' || !ev.newValue) return;
   const typing = document.activeElement?.matches?.('input, textarea');
-  const shown = active()?.id;
+  const shown = status.locked == null ? active()?.id : null;
   ui.hold = null; // H5: another tab changed the data: drop the hold timer rather than guess which set it meant (Codex H5-R2-07)
   load(); applyTheme(); // the theme follows at once, even while this tab is typing (REV-D4-002)
+  if (status.locked != null) return render();
   // the shown workout ended or was replaced: redraw even while typing, or its controls act on nothing (Codex H5-R2C-05)
   if (!typing || (ui.inWorkout && active()?.id !== shown)) render(); else { const a = active(); ui.inWorkout = ui.inWorkout && !!a; holdRedraw(); } // no frozen Stop button (Codex H5-CR-08)
 });
@@ -1687,8 +1705,7 @@ if (!S.settings.lang) { S.settings.lang = getLang(); save(); }
   try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch (_) {}
 })();
 render();
-if (active()) { ui.inWorkout = true; ui.focusPanel = true; wakeLock(true); render(); }
-if (status.corrupt) toast(tr('저장된 데이터를 읽지 못해 새로 시작했습니다. 원본은 보관되어 있습니다.'), 'bad');
+if (status.locked == null && active()) { ui.inWorkout = true; ui.focusPanel = true; wakeLock(true); render(); }
 
 let swTookOver = false; // a new worker took over: the update button's wait is over
 if ('serviceWorker' in navigator) {

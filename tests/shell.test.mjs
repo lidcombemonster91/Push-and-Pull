@@ -2,6 +2,7 @@
 // Runs in `npm test`, so GitHub stops a deploy that would leave a file behind.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import os from 'node:os'; import { spawnSync } from 'node:child_process';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const sw = read('sw.js'), wf = fs.readdirSync(path.join(root, '.github/workflows')).map((f) => read('.github/workflows/' + f)).join('\n');
 const shellOf = (txt) => JSON.parse(txt.match(/const SHELL = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
@@ -47,4 +48,15 @@ test('the check notices a file left out of SHELL, a folder left out of the deplo
 test('BUILD (app.js) and VERSION (sw.js) are the same pp-v number', () => {
   const v = sw.match(/const VERSION = '([^']+)'/)[1];
   assert.match(v, /^pp-v\d+$/); assert.equal(read('js/app.js').match(/const BUILD = '([^']+)'/)[1], v);
+});
+
+/** Audit 2026-12-31: the other tests import only some modules, so a typo in app.js would be deployed. */
+const syntaxError = (f) => { const r = spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' }); return r.status === 0 ? null : r.stderr; };
+test('every app script and the service worker parse', () => {
+  for (const f of ['sw.js', ...fs.readdirSync(path.join(root, 'js')).filter((f) => f.endsWith('.js')).map((f) => 'js/' + f)]) assert.equal(syntaxError(path.join(root, f)), null, f);
+});
+test('the syntax check notices a broken module', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-')); t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(dir, 'x.js'), "import a from './a.js';\nexport const b = ;\n");
+  assert.match(syntaxError(path.join(dir, 'x.js')), /SyntaxError/);
 });

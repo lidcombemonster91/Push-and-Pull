@@ -21,7 +21,9 @@ export const S = {
   meta: { createdAt: Date.now(), updatedAt: Date.now() },
 };
 
-export const status = { memoryOnly: false, lastError: null, corrupt: false, fails: 0 };
+/** locked = the stored text the app could not read (else null). While set, nothing is saved over it. */
+export const status = { memoryOnly: false, lastError: null, locked: null, fails: 0 };
+let loading = false, saveWanted = false; // load() writes once, and only after the whole read worked
 let onError = () => {};
 export const setErrorHandler = (f) => (onError = f);
 
@@ -107,19 +109,23 @@ function adopt(d) {
 
 export function load() {
   let raw = null;
+  status.locked = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { status.memoryOnly = true; }
   if (raw) {
     try {
       const d = JSON.parse(raw);
       if (!d || typeof d !== 'object' || !d.exercises || !d.routines || !Array.isArray(d.sessions)) throw new Error('shape');
+      loading = true; saveWanted = false;
       adopt(d);
       migrate();
-      return;
+      loading = false;
+      if (saveWanted) save();
     } catch (e) {
-      // Never silently discard: keep the unreadable blob under another key.
-      status.corrupt = true;
-      try { localStorage.setItem(KEY + ':corrupt-' + Date.now(), raw); } catch (_) {}
+      // S may be half filled now: leave the stored text exactly as it is (no defaults, no copy that may not fit)
+      loading = false;
+      status.locked = raw;
     }
+    return;
   }
   seed();
   save();
@@ -191,6 +197,8 @@ function migrate() {
 }
 
 export function save() {
+  if (status.locked != null) return false;
+  if (loading) { saveWanted = true; return true; }
   S.meta.updatedAt = Date.now();
   try {
     localStorage.setItem(KEY, JSON.stringify(S));
@@ -215,18 +223,28 @@ export function storageUse(own = null) {
   } catch (_) { return null; }
 }
 
-export function exportJSON() {
-  return JSON.stringify({ app: APP_ID, schema: SCHEMA, exportedAt: new Date().toISOString(), data: S }, null, 1);
+export function exportJSON(data = S) {
+  return JSON.stringify({ app: APP_ID, schema: SCHEMA, exportedAt: new Date().toISOString(), data }, null, 1);
 }
 
-/** Replace all data from a backup string. Returns error message or null. Keeps a safety copy of current data. */
-export function importJSON(text) {
+/** The data kept at an earlier restore (not the last one if that one had no room), as a backup file ({ at, json }), or null. */
+export function restoreCopy() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY + ':before-restore'));
+    return d ? { at: d.meta?.updatedAt, json: exportJSON(d) } : null;
+  } catch (_) { return null; }
+}
+
+export const NO_COPY = 'no-copy';
+/** Replace all data from a backup string. Returns error message or null. Keeps a safety copy of current data;
+ *  when that copy can't be stored, nothing changes and it returns NO_COPY unless withoutCopy is set. */
+export function importJSON(text, withoutCopy = false) {
   let o;
   try { o = JSON.parse(text); } catch { return '파일을 읽을 수 없습니다. JSON 형식이 아닙니다.'; }
   const err = validateBackup(o);
   if (err) return err;
   const prev = JSON.stringify(S);
-  try { localStorage.setItem(KEY + ':before-restore', prev); } catch (_) {}
+  try { localStorage.setItem(KEY + ':before-restore', prev); } catch (_) { if (!withoutCopy) return NO_COPY; }
   adopt(clone(o.data));
   normalizeSets(S); // before restoreDefaults(), which saves (H2-20)
   prepareBodyLog(); // same: the first write already has the right log and mirror (Codex H3-02, H3-08)
