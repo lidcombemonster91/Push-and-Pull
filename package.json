@@ -6,20 +6,7 @@
   "scripts": {
     "test": "node --test tests/logic.test.mjs tests/session.test.mjs tests/shell.test.mjs && TZ=Pacific/Apia node --test tests/logic.test.mjs",
     "serve": "node tests/serve.mjs",
-    "e2e": "node tests/e2e.mjs",
-    "robust": "node tests/robustness.mjs",
-    "verify": "npm test && node tests/all.mjs",
-    "safety": "node tests/safety.mjs",
-    "terms": "node tests/terms.mjs",
-    "home": "node tests/home.mjs",
-    "recovery": "node tests/recovery.mjs",
-    "i18n": "node tests/i18n.mjs",
-    "history": "node tests/history.mjs",
-    "themes": "node tests/themes.mjs",
-    "flows": "node tests/flows.mjs",
-    "update": "node tests/update.mjs",
-    "warmup": "node tests/warmup.mjs",
-    "sets": "node tests/sets.mjs"
+    "verify": "npm test && node tests/all.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.2"

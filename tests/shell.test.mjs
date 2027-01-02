@@ -77,3 +77,12 @@ test('the new body shapes hold all 12 muscles', async () => {
   assert.deepEqual([...new Set([...BODY.front, ...BODY.back].map(([m]) => m))].sort(), [...MUSCLES].sort());
   for (const v of ['front', 'back']) { assert.ok(BODY_SIL[v].startsWith('M')); for (const [m, d] of BODY[v]) assert.ok(d.length && d.every((x) => x.startsWith('M')), v + m); }
 });
+
+// phones keep pose pictures until IMG_CACHE changes: new picture bytes under the old number are never seen
+test('pose pictures changed => IMG_CACHE number raised', async () => {
+  const { createHash } = await import('node:crypto'); const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../img/form/', import.meta.url), h = createHash('sha256');
+  for (const f of readdirSync(dir).filter((f) => /\.(svg|png|gif|webp|mp4)$/.test(f)).sort()) h.update(f).update(readFileSync(new URL(f, dir)));
+  const now = [readFileSync(new URL('../sw.js', import.meta.url), 'utf8').match(/const IMG_CACHE = '([^']+)'/)[1], h.digest('hex').slice(0, 16)];
+  assert.deepEqual(now, ['pp-img-1', 'e37f2f3d8d2fed8e'], 'pictures changed: raise IMG_CACHE in sw.js, then update this line');
+});

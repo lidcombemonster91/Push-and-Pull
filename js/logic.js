@@ -326,8 +326,9 @@ export function weeklyMuscleSets(sessions) {
       if (!n) continue;
       // only text labels: an object from a bad backup throws when used as a key (H4-R2-02)
       const text = (x) => (Array.isArray(x) ? x.filter((m) => typeof m === 'string') : []);
-      for (const m of text(ex.snap.primary)) acc.set(m, (acc.get(m) || 0) + n);
-      for (const m of text(ex.snap.secondary)) acc.set(m, (acc.get(m) || 0) + n * 0.5);
+      const w = new Map(text(ex.snap.primary).map((m) => [m, 1])); // each muscle once, primary over secondary
+      for (const m of text(ex.snap.secondary)) if (!w.has(m)) w.set(m, 0.5);
+      for (const [m, c] of w) acc.set(m, (acc.get(m) || 0) + n * c);
     }
   }
   for (const wk of Object.keys(out)) out[wk] = Object.fromEntries(out[wk]);
@@ -397,7 +398,7 @@ export function toCSV(sessions, bodyweight = 0) {
 
 export const APP_ID = 'push-and-pull';
 export const SCHEMA = 1;
-const SET_TYPES = ['work', 'warmup', 'drop', 'failure'];
+export const SET_TYPES = ['work', 'warmup', 'drop', 'failure'];
 // rir: missing (old backups) / null / 0..10. pr only on main sets. A failure set is RIR 0 (or not yet filled in).
 const badRir = (r) => r != null && !(Number.isFinite(r) && r >= 0 && r <= 10);
 // H5: a completed hold is 1..600 whole seconds, a completed spring set 1..20 whole springs; time targets are 1..600, min <= max
@@ -537,13 +538,17 @@ export function recoveryAdvice(sessions, now = Date.now()) {
   const out = [];
   if (!done.length) return out;
   const day = 86400000;
-  const days = new Set(done.filter((s) => s.startedAt >= now - 3 * day).map((s) => ymd(s.startedAt)));
-  if (days.size >= 3 && days.has(ymd(now)) === false) out.push({ level: 'rest', key: 'rest3', msg: '최근 3일 연속 운동했어요. 오늘은 휴식도 좋은 선택이에요.' });
+  const days = new Set(done.map((s) => ymd(s.startedAt)));
+  const ago = (n) => { const d = new Date(now); d.setDate(d.getDate() - n); return ymd(d.getTime()); }; // calendar days, not 24 h steps
+  if (!days.has(ago(0)) && [1, 2, 3].every((n) => days.has(ago(n)))) out.push({ level: 'rest', key: 'rest3', msg: '최근 3일 연속 운동했어요. 오늘은 휴식도 좋은 선택이에요.' });
   const last3 = done.slice(0, 3).filter((s) => s.pre);
   if (last3.length >= 2 && last3.filter((s) => s.pre.fatigue >= 4 || s.pre.condition <= 2).length >= 2)
     out.push({ level: 'deload', key: 'fatigue', msg: '최근 운동에서 피로가 높거나 컨디션이 낮았어요. 이번엔 세트·중량을 줄인 디로드를 고려하세요.' });
-  const weeks = new Set(done.filter((s) => s.startedAt >= now - 42 * day).map((s) => weekStart(s.startedAt)));
-  if (weeks.size >= 6 && !out.some((o) => o.level === 'deload'))
+  const weeks = new Set(done.filter((s) => s.startedAt <= now).map((s) => weekStart(s.startedAt)));
+  let ws = weekStart(now), run = 0;
+  if (!weeks.has(ws)) ws = weekStart(ws - 1); // this week may still come
+  for (; weeks.has(ws); ws = weekStart(ws - 1)) run++;
+  if (run >= 6 && !out.some((o) => o.level === 'deload'))
     out.push({ level: 'deload', key: 'sixWeeks', msg: '6주 연속으로 운동했어요. 가볍게 가는 디로드 주를 고려해 보세요.' });
   const sat = done.slice(0, 3).filter((s) => s.post?.satisfaction);
   if (sat.length === 3 && sat.every((s) => s.post.satisfaction <= 2) && !out.length)

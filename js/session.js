@@ -135,13 +135,12 @@ export function carryWeight(ex, idx) {
   }
 }
 
-export const SET_TYPES = ['work', 'warmup', 'drop', 'failure'];
 
 /** Change the type of an undone set. Failure sets are RIR 0; leaving failure restores the exercise's target RIR.
  *  Returns true, 'done' (completed sets cannot change) or false (unknown type / no set). */
 export function setType(ex, idx, type) {
   const st = ex.sets[idx];
-  if (!st || !SET_TYPES.includes(type)) return false;
+  if (!st || !L.SET_TYPES.includes(type)) return false;
   if (st.done) return 'done';
   if (type !== 'work' && type !== 'failure') delete st.pr; // only main sets carry a PR mark
   if (type === 'failure') st.rir = 0;

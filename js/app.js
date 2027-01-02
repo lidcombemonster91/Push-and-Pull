@@ -12,7 +12,7 @@ const { MODES, fmtNum, fmtTime, ymd } = L;
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
-const BUILD = 'pp-v35'; // shown in Settings; keep in sync with sw.js VERSION
+const BUILD = 'pp-v36'; // shown in Settings; keep in sync with sw.js VERSION
 const DAYS_LONG_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAYS = [tr('월'), tr('화'), tr('수'), tr('목'), tr('금'), tr('토'), tr('일')];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -401,6 +401,9 @@ function render() {
   const sc = document.querySelector('main')?.scrollTop || 0;
   if (ui.sheet?.type === 'timer' && !timerOpenable()) ui.sheet = null; // workout/timer gone (e.g. finished in another tab)
   reconcileTypeSheet();
+  // the workout ended elsewhere (another tab): its sheets would read a workout that is gone
+  const sh = ui.sheet;
+  if (sh && !active() && (['finish', 'pain', 'exlist', 'alt', 'plate', 'saveFail'].includes(sh.type) || (['picker', 'exedit'].includes(sh.type) && ui.pickCtx?.startsWith('session-')))) ui.sheet = null;
   // start sheet no longer valid: the routine was deleted or a workout started in another tab (REV-B-001/002)
   if (ui.startDraft && (!S.routines[ui.startDraft.rid] || active())) { ui.sheet = null; ui.startDraft = null; ui.pickCtx = null; ui.parentEx = null; }
   else if (ui.startDraft && staleDraft(ui.startDraft.plan)) { ui.sheet = null; ui.startDraft = null; ui.pickCtx = null; toast(tr('운동 설정이 바뀌어 다시 열어 주세요'), 'bad'); } // Codex H5-R3-05
@@ -697,7 +700,9 @@ function tick(force) {
 setInterval(() => tick(false), 250);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
-    if (ui.inWorkout) { wakeLock(true); render(); } else tick(true);
+    // a redraw would empty what is typed in an open sheet: then only the numbers move
+    if (ui.inWorkout) wakeLock(true);
+    if (ui.inWorkout && !ui.sheet) render(); else tick(true);
     // H3: the bodyweight form shows "today": after midnight, redraw it unless the user is typing in it (Codex H3-R08)
     const bw = document.getElementById('bwIn');
     // H4-R2-04 / R3-03: a typed (or focused) weight is never thrown away; otherwise redraw and put a muscle's focus back
@@ -931,7 +936,7 @@ function progressView() {
   if (!M[ui.metric]) ui.metric = Object.keys(M)[0];
   const wk = L.weeklyMuscleSets(allDone);
   const thisWk = wk[L.weekStart(Date.now())] || {};
-  const prevWk = wk[L.weekStart(Date.now()) - 7 * 86400000] || {};
+  const prevWk = wk[L.weekStart(L.weekStart(Date.now()) - 1)] || {}; // not minus 7 x 24 h: DST
   const musc = MUSCLES.filter((m) => thisWk[m] || prevWk[m]);
   const maxSets = Math.max(10, ...musc.map((m) => Math.max(thisWk[m] || 0, prevWk[m] || 0)));
   const prs = allDone.flatMap((s) => s.exercises.flatMap((e) => e.sets.filter(L.isPRSet).map((x) => ({ s, e, x })))).slice(0, 8);
@@ -1347,7 +1352,7 @@ const A = {
     st.weight = p.weight; st.reps = p.reps; st.touched = true; if (st.done) recheck(ex); save(); render(); toast(`${tr('지난번')} ${fmtSet(ex.snap.mode, p)} ${tr('적용')}`);
   },
   pickW: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.weight = +id; st.touched = true; if (st.done) recheck(ex); save(); render(); },
-  rStep: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)], t = ex.snap.mode === 'time'; st.reps = clamp((st.reps || 0) + (t ? 5 * Math.sign(+id) : +id), t && st.done ? 1 : 0, t ? L.TIME_MAX : 100); if (st.done) recheck(ex); save(); render(); }, // H5: holds step 5 s up to 600 (Codex H5-10); a completed hold keeps at least 1 s (H5-CR-02)
+  rStep: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)], t = ex.snap.mode === 'time'; st.reps = clamp((st.reps || 0) + (t ? 5 * Math.sign(+id) : +id), t && st.done ? 1 : 0, t ? L.TIME_MAX : 200); if (st.done) recheck(ex); save(); render(); }, // H5: holds step 5 s up to 600 (Codex H5-10); a completed hold keeps at least 1 s (H5-CR-02)
   setRir: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; if (!st || st.type === 'failure') return; st.rir = +id; save(); render(); },
   complete: () => { const ex = cur(); completeSet(ex, selectedSet(ex)); },
   restAdj: (id) => { const ex = cur(), st = ex.sets[selectedSet(ex)]; st.rest = clamp(restFor(ex, st) + +id, 0, 900); save(); render(); },
@@ -1646,10 +1651,15 @@ document.addEventListener('change', async (ev) => {
   const n = o.data.sessions.filter((s) => s.status === 'done').length;
   confirmSheet(tr('백업으로 복원할까요?'), tr('백업 파일: 운동 {n}회, 루틴 {r}개. 현재 데이터는 교체됩니다.', { n, r: Object.keys(o.data.routines).length }), tr('복원'), () => restoreBackup(text));
 });
+// a memo is saved after a pause in typing, and at once when the app is left
+let noteT = 0;
+const flushNote = () => { if (!noteT) return; clearTimeout(noteT); noteT = 0; save(); };
+window.addEventListener('pagehide', flushNote);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushNote(); });
 document.addEventListener('input', (ev) => {
   const el = ev.target, i = el.dataset.i;
   if (el.dataset.c === 'sVol') { const v = document.getElementById('volv'); if (v) v.textContent = el.value; }
-  if (i === 'note') { const ex = cur(); if (ex) { ex.note = el.value; save(); } }
+  if (i === 'note') { const ex = cur(); if (ex) { ex.note = el.value; clearTimeout(noteT); noteT = setTimeout(flushNote, 500); } }
   else if (i === 'pickQ' || i === 'libQ') { ui.sheet.q = el.value; document.getElementById('pickList').innerHTML = pickList(el.value, i === 'libQ'); }
   else if (i === 'plate') { ui.sheet.w = el.value; document.getElementById('plOut').innerHTML = plateOut(L.plateCalc(num(el.value), S.settings.barWeight, S.settings.plates)); }
 });

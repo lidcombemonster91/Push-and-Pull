@@ -923,3 +923,27 @@ test('H5 code check 1 (CR-03, 05): stored data is still repaired on load, never 
   assert.equal(L.repairH5(d), false, 'idempotent');
   assert.equal(L.isPRSet({ type: 'work', pr: true, done: false }), false, 'CR-05: an undone set is never a PR');
 });
+
+test('audit 4: the 3-days-in-a-row hint lasts the whole next day, and needs the three days right before today', () => {
+  const at = (d, h) => new Date(2026, 10, d, h).getTime();
+  const s = (d, h) => mkSess('r' + d, at(d, h), 'e', [mkSet(20, 8)]);
+  const rest = (list, now) => L.recoveryAdvice(list, now).some((a) => a.key === 'rest3');
+  assert.equal(rest([s(15, 7), s(16, 7), s(17, 7)], at(18, 22)), true, 'evening: the first workout is more than 72h old');
+  assert.equal(rest([s(15, 13), s(15, 20), s(16, 20)], at(18, 12)), false, 'the 17th was a rest day');
+});
+
+test('audit 5: "6 weeks in a row" needs six weeks without a gap', () => {
+  const now = new Date(2026, 10, 18, 12).getTime(); // Wed
+  const wk = (n, later = 0) => mkSess('w' + n, new Date(2026, 10, 18 - 7 * n + later, 10).getTime(), 'e', [mkSet(20, 8)]);
+  const six = (list) => L.recoveryAdvice(list, now).some((a) => a.key === 'sixWeeks');
+  assert.equal(six([wk(0), wk(1), wk(2), wk(4), wk(5), wk(6, 2)]), false, 'three weeks ago was skipped');
+  assert.equal(six([0, 1, 2, 3, 4, 5].map((n) => wk(n))), true);
+  assert.equal(six([1, 2, 3, 4, 5, 6].map((n) => wk(n))), true, 'this week not trained yet does not break the run');
+});
+
+test('audit 7: a muscle that is both primary and secondary counts one set, not 1.5', () => {
+  const t = new Date(2026, 10, 18, 10).getTime();
+  const s = mkSess('d', t, 'e', [mkSet(20, 10)]);
+  s.exercises[0].snap.secondary = ['가슴', '삼두'];
+  assert.deepEqual(L.weeklyMuscleSets([s])[L.weekStart(t)], { 가슴: 1, 삼두: 0.5 });
+});

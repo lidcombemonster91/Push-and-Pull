@@ -1,5 +1,5 @@
 // Offline-first app shell. Bump VERSION when shipping changes so clients refresh the cache.
-const VERSION = 'pp-v35'; // keep in sync with BUILD in js/app.js
+const VERSION = 'pp-v36'; // keep in sync with BUILD in js/app.js
 // Pose pictures (img/form) live apart from the app files, so one failed picture never blocks an update.
 // Raise the number whenever a picture changes: the old cache is dropped and the pictures are fetched again.
 const IMG_CACHE = 'pp-img-1';

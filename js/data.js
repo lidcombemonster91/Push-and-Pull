@@ -196,7 +196,6 @@ export const DEFAULT_ROUTINES = [
     item('romanian-deadlift', 3, 8, 10, 120), item('shoulder-press', 2, 8, 12, 90), item('seated-cable-row', 2, 10, 12, 75), item('cable-crunch', 2, 12, 15, 60)] },
 ];
 
-export const ADDON_ROUTINES = ['r-abs'];
 DEFAULT_ROUTINES.push({ id: 'r-abs', name: 'Abs', desc: '복근 · 추가 세션', addon: true, items: [
   item('cable-crunch', 3, 12, 15, 60), item('hanging-leg-raise', 3, 10, 15, 60), item('ab-wheel-rollout', 3, 8, 12, 60), item('reverse-crunch', 2, 12, 15, 45)] });
 // H5 home routines (place: 'home'); timed items hold their seconds in repMin / repMax

@@ -4,21 +4,23 @@
 
 ```bash
 npm run serve        # http://localhost:4173  (아무 정적 서버나 가능, 예: python3 -m http.server)
-npm test             # 순수 로직 단위 테스트 (19)
-npm run e2e          # Playwright로 iPhone 뷰포트에서 실제 앱 조작 (88 체크, `npm i -D playwright` 필요)
-npm run robust       # 두 탭 동기화, 저장소 차단/용량 초과, 빈 데이터 등 예외 상황 (27 체크)
-npm run i18n         # 영어 모드: 모든 화면·팝업에 한글이 한 글자도 남지 않는지 검사
-npm run verify       # 위 네 가지 전부
+npm test             # 단위 테스트 (DOM 없이, 배포 전에 GitHub도 실행)
+npm run verify       # 단위 테스트 + 브라우저 테스트 전부 (`npm i -D playwright`, `npx playwright install chromium` 필요)
+node tests/all.mjs home sets   # 브라우저 테스트 몇 개만 (tests/<이름>.mjs)
 ```
 iPhone: Safari에서 열기 → 공유 → **홈 화면에 추가**. 오프라인 동작(Service Worker).
 
 ## 구조
 | 파일 | 역할 |
 |---|---|
-| `js/logic.js` | **순수 함수**(DOM/저장소 없음): 추정 1RM, 볼륨, 점진적 과부하 제안, 시간 제한 조정, 플레이트 계산, 주간 근육 세트, CSV, 백업 검증 |
+| `js/logic.js` | **순수 함수**(DOM/저장소 없음): 추정 1RM, 볼륨, 점진적 과부하 제안, 시간 제한 조정, 플레이트 계산, 주간 근육 세트, 근육 회복, Streak, CSV, 백업 검증 |
+| `js/session.js` | 진행 중 운동의 순수 로직: 워밍업, 세트 종류, PR 판정, 무게 이어받기 |
 | `js/store.js` | 단일 JSON 문서 저장(localStorage), 불러오기/마이그레이션, 백업·복원, **타임스탬프 기반 휴식 타이머** |
-| `js/data.js` | 기본 운동 41종(자세 가이드·대체 운동 포함)과 Push/Pull/Legs/Full Body 루틴 |
+| `js/data.js` | 기본 운동(자세 가이드·대체 운동 포함)과 기본 루틴(헬스장·집·복근) |
 | `js/app.js` | UI 5탭 + 운동 화면 + 시트(모달) + 이벤트 |
+| `js/i18n.js`, `js/i18n-en.js`, `js/icons.js` | 언어, 영어 문구, 아이콘 |
+| `js/body-paths.js` | 근육 그림(앞·뒤 몸) 경로 |
+| `js/form-images.js`, `img/form/` | 자세 그림 목록과 파일. 출처·라이선스는 `img/form/LICENSE.md` |
 | `sw.js`, `manifest.webmanifest` | PWA / 오프라인 |
 
 ## 데이터 모델 (schema v1)
@@ -28,22 +30,23 @@ S = { schema, settings, meta,
                       setup, form, breath, tempo, mistakes, alts[], custom} },
   routines:  { id -> {name, desc, items:[{id, exerciseId, sets, repMin, repMax, rir, rest}], updatedAt} },
   routineOrder: [id],
+  bodyLog: [{ date:'YYYY-MM-DD', kg }],
   sessions: [{ id, routineId, routineName, startedAt, endedAt, status:'active'|'done',
                pre:{condition,fatigue}, post:{satisfaction,note}, pain:[{part,level,note}], timeLimit,
                exercises:[{ id, exerciseId, snap:{name,ko,mode,primary,secondary,repMin,repMax,rir,rest,inc},
                             skipped, formBreak, note,
-                            sets:[{id, type:'work'|'warmup', weight, reps, rir, done, doneAt, pr}] }] }],
+                            sets:[{id, type:'work'|'warmup'|'drop'|'failure', weight, reps, rir, done, doneAt, pr}] }] }],
   activeId, timer:{endAt, duration, paused, remaining, label, fired} }
 ```
 * **과거 기록 불변**: 세션은 운동의 `snap`(이름·중량 기준·목표)을 복사해 저장 → 루틴/운동을 수정·삭제해도 기록은 그대로.
-* **중량 기준(`mode`)**: `perHand`(덤벨 개당, 볼륨 ×2) · `total`(바벨 총중량) · `machine`(머신 표시값) · `bodyweight`(+추가 중량).
+* **중량 기준(`mode`)**: `perHand`(덤벨 개당, 볼륨 ×2) · `total`(바벨 총중량) · `machine`(머신 표시값) · `bodyweight`(+추가 중량) · `time`(버티기, 초) · `spring`(리포머 스프링 개수).
 * 모든 항목이 UUID + `updatedAt`을 가지므로 추후 클라우드 동기화(id 단위 병합)·AI 기능 추가가 쉽습니다.
 
 ## 언어 (한국어 / English)
 설정 → 언어. 처음 실행 시 휴대폰 언어를 따릅니다(한국어 폰 → 한국어, 그 외 → English). UI 문구는 한국어 원문이 키이고 `js/i18n-en.js`에 영어가 있습니다. 기본 운동의 자세 가이드도 영어로 제공되며, 사용자가 수정한 문구는 그대로 둡니다. 운동 기록 데이터는 언어와 무관하게 유지됩니다.
 
 ## 배포 (GitHub Pages)
-`main`에 푸시하면 `.github/workflows/pages.yml`이 단위 테스트 후 앱 파일만 배포합니다. **저장소 Settings → Pages → Source를 `GitHub Actions`로 한 번 설정**해야 합니다. 배포 후 Safari에서 열어 홈 화면에 추가하세요. 코드를 바꾸면 `sw.js`의 `VERSION`과 `js/app.js`의 `BUILD`를 같은 값으로 올리세요. 설치된 앱은 다음 실행 때 새 버전을 받아 자동으로 한 번 새로고침합니다(설정 맨 아래에 버전 표시). 자동 업데이트가 안 되면 설정 → **업데이트 확인** 버튼으로 바로 받을 수 있습니다(운동 기록은 유지). `npm run update`가 GitHub Pages 캐시(10분) 조건에서 이 업데이트 경로를 검사합니다.
+`main`에 푸시하면 `.github/workflows/pages.yml`이 단위 테스트 후 앱 파일만 배포합니다. 새 앱 파일은 `sw.js`의 `SHELL`과 배포 복사 목록에 넣고, 자세 그림을 바꾸면 `sw.js`의 `IMG_CACHE` 번호를 올립니다. **저장소 Settings → Pages → Source를 `GitHub Actions`로 한 번 설정**해야 합니다. 배포 후 Safari에서 열어 홈 화면에 추가하세요. 코드를 바꾸면 `sw.js`의 `VERSION`과 `js/app.js`의 `BUILD`를 같은 값으로 올리세요. 설치된 앱은 다음 실행 때 새 버전을 받아 자동으로 한 번 새로고침합니다(설정 맨 아래에 버전 표시). 자동 업데이트가 안 되면 설정 → **업데이트 확인** 버튼으로 바로 받을 수 있습니다(운동 기록은 유지). `tests/update.mjs`가 GitHub Pages 캐시(10분) 조건에서 이 업데이트 경로를 검사합니다.
 
 ## 실기기 점검
 `docs/DEVICE-TEST.md` — 잠금 화면 타이머, 설치, 오프라인 등 자동 테스트로 확인할 수 없는 22개 항목.
